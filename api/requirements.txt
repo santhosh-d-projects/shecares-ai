@@ -1,0 +1,18 @@
+# SheCare AI — Vercel deployment dependencies (Flask serverless function)
+# Same as the project-root requirements.txt.
+# Model inference is pure numpy/JSON (backend/model_runtime.py + model_params.json):
+# scikit-learn / scipy / pandas are NOT needed at runtime — the LR pipeline
+# was reduced to its coefficients, which keeps the function small and cold
+# starts fast. joblib is no longer needed either (no pickle is loaded).
+# PyJWT[crypto] is REQUIRED: /companion/* auth and the token-verified
+# user routes verify Supabase JWTs (ES256, JWKS). google-generativeai is
+# imported lazily, only when a GEMINI_API_KEY is set in Vercel env; without
+# a key the companion runs in labelled rule-based mode.
+flask>=3.0
+flask-cors>=4.0
+python-dotenv>=1.0
+numpy>=1.26
+fpdf2>=2.7
+requests>=2.31
+PyJWT[crypto]>=2.8
+google-generativeai>=0.8

@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Patient Dashboard – SheCare AI</title>
+  <meta name="description" content="SheCare AI patient dashboard – track symptoms, view PCOS risk analysis, and connect with doctors."/>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="styles.css?v=20261125b"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+  <script src="config.js?v=20261124c"></script>
+  <script src="supabaseClient.js?v=20261124c"></script>
+  <script src="db.js?v=20261124c"></script>
+  <script src="wizard.js?v=20261125b"></script>
+  <script src="companion.js?v=20261124c"></script>
+  <style>
+    .tab-btn { padding: 8px 20px; border-radius: 50px; font-size: 14px; font-weight: 500; cursor: pointer; transition: all 0.2s; border: none; background: transparent; color: var(--text-mid); }
+    .tab-btn.active { background: var(--pink-600); color: white; box-shadow: 0 2px 10px rgba(201,75,106,0.35); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; animation: fadeInUp 0.35s ease; }
+
+    .gauge-svg { overflow: visible; }
+
+    .doctor-card { border: 1.5px solid var(--border); border-radius: 16px; padding: 16px; background: white; cursor: pointer; transition: all 0.2s; min-width: 0; box-sizing: border-box; overflow: hidden; }
+    .doctor-card-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-width: 0; }
+    .doctor-card-info { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; }
+    .doctor-card-info-text { min-width: 0; }
+    .doctor-card-info-text p { overflow-wrap: break-word; }
+    .consult-btn { flex-shrink: 0; min-width: 0; box-sizing: border-box; white-space: nowrap; }
+    @media (max-width: 768px) {
+      /* Mobile: stack the doctor card — info on top, Consult full-width below.
+         (Before this fix the row stayed horizontal and .btn-pink width:100%
+         under 768px made the button overflow the card off-screen.) */
+      .doctor-card-top { flex-direction: column; align-items: stretch; }
+      .doctor-card-top .consult-btn { width: 100%; flex-shrink: 1; }
+    }
+    .doctor-card:hover { border-color: var(--pink-400); box-shadow: 0 4px 16px rgba(200,80,110,.12); transform: translateY(-1px); }
+
+    .hist-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); }
+    .hist-row:last-child { border-bottom: none; }
+
+    .result-sticky { position: sticky; top: 80px; }
+
+    .report-item { border: 1.5px solid var(--border); border-radius: 12px; padding: 12px 16px; background: white; display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .report-item:hover { border-color: var(--pink-400); box-shadow: 0 2px 8px rgba(200,80,110,.08); }
+
+    .chat-status { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-light); margin-bottom: 8px; }
+    .chat-status-dot { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; animation: pulse 2s infinite; }
+    .wizard-opt { border:1.5px solid var(--border); background:#fff; color:var(--text-mid); border-radius:24px; padding:10px 18px; font-size:14px; cursor:pointer; font-family:'DM Sans',sans-serif; margin:0 8px 8px 0; }
+    .wizard-opt:hover { border-color:var(--pink-400); color:var(--pink-600); }
+    .wizard-opt.selected { background:var(--pink-600); color:#fff; border-color:var(--pink-600); }
+    .companion-msg { display:flex; flex-direction:column; margin-bottom:10px; }
+    .companion-msg-user { align-items:flex-end; }
+    .companion-msg-assistant { align-items:flex-start; }
+    .companion-bubble { max-width:85%; padding:10px 14px; border-radius:14px; font-size:13.5px; line-height:1.5; white-space:pre-wrap; }
+    .companion-msg-user .companion-bubble { background:var(--pink-600); color:#fff; border-bottom-right-radius:4px; }
+    .companion-msg-assistant .companion-bubble { background:var(--pink-50); color:var(--text-dark); border-bottom-left-radius:4px; }
+    .companion-meta { display:flex; gap:6px; align-items:center; font-size:11px; color:var(--text-light); margin-top:4px; }
+    .companion-badge { background:#fff; border:1px solid var(--pink-200); color:var(--pink-600); border-radius:20px; padding:1px 8px; font-size:11px; font-weight:600; }
+    .companion-badge-mode { color:var(--text-light); border-color:#e5d5dd; }
+    .companion-chip { border:1px solid var(--pink-200); background:#fff; color:var(--pink-600); border-radius:20px; padding:6px 12px; font-size:12px; cursor:pointer; font-family:'DM Sans',sans-serif; }
+    .companion-chip:hover { background:var(--pink-50); }
+    .companion-conv-item { border:1px solid var(--pink-200); background:#fff; color:var(--text-mid); border-radius:20px; padding:5px 12px; font-size:12px; cursor:pointer; font-family:'DM Sans',sans-serif; }
+    .companion-conv-item.active { background:var(--pink-600); color:#fff; border-color:var(--pink-600); }
+    .companion-typing span { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--pink-400); margin-right:3px; animation:companionBlink 1.2s infinite; }
+    .companion-typing span:nth-child(2) { animation-delay:.2s; } .companion-typing span:nth-child(3) { animation-delay:.4s; }
+    @keyframes companionBlink { 0%,80%,100% { opacity:.3; } 40% { opacity:1; } }
+    .companion-empty { font-size:13px; color:var(--text-light); }
+    .companion-memory-note { font-size:12px; color:var(--text-mid); background:var(--pink-50); border-radius:8px; padding:8px 10px; margin:6px 0; }
+    .companion-memory-row { display:flex; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--pink-100); font-size:13px; }
+    .companion-memory-value { color:var(--text-mid); margin-top:2px; }
+    .companion-memory-meta { font-size:11px; color:var(--text-light); margin-top:2px; }
+    .companion-memory-actions { display:flex; gap:6px; align-items:flex-start; }
+    .companion-mini-btn { padding:5px 10px; font-size:12px; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  </style>
+</head>
+<body>
+
+<!-- ======================================== -->
+<!-- NAVBAR                                   -->
+<!-- ======================================== -->
+<nav class="navbar" id="main-navbar">
+  <a href="#" class="navbar-logo">
+    <div style="width:34px;height:34px;background:linear-gradient(135deg,#f4778a,#c94b6a);border-radius:50%;display:flex;align-items:center;justify-content:center;">
+      <svg width="18" height="18" viewBox="0 0 48 48" fill="none"><path d="M24 4C20 4 16 6 14 10C12 14 12 18 14 22C16 14 20 10 24 8C28 10 32 14 34 22C36 18 36 14 34 10C32 6 28 4 24 4Z" fill="white" opacity="0.9"/><path d="M24 8C20 12 14 20 14 28C14 36 18 42 24 44C30 42 34 36 34 28C34 20 28 12 24 8Z" fill="white" opacity="0.75"/></svg>
+    </div>
+    <span class="logo-name">SheCare AI</span>
+  </a>
+
+  <div class="nav-user">
+    <div class="avatar" id="nav-avatar" title="Profile">?</div>
+    <span id="nav-name" style="font-size:14px;font-weight:500;color:var(--text-mid);max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+    <button id="btn-logout" onclick="logout()" style="margin-left:8px;font-size:12px;color:var(--text-light);background:none;border:none;cursor:pointer;text-decoration:underline;">Logout</button>
+  </div>
+</nav>
+
+<!-- ======================================== -->
+<!-- MAIN CONTENT                             -->
+<!-- ======================================== -->
+<div class="dashboard-grid" id="app-grid">
+
+  <!-- LEFT COL: SYMPTOM FORM + TABS -->
+  <div class="dashboard-col-left">
+
+    <!-- Welcome card -->
+    <div class="card mb-5 fade-in-up" style="animation-delay:0s;background:linear-gradient(135deg,#fff0f3,#ffe4ed);">
+      <h1 class="serif text-xl font-bold" style="color:var(--text-dark);">Welcome, <span id="welcome-name" style="color:var(--pink-600);">—</span> 🌸</h1>
+      <p style="font-size:14px;color:var(--text-mid);margin-top:4px;">Track your symptoms to monitor your reproductive health</p>
+    </div>
+
+    <!-- Tab Buttons -->
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;">
+      <button id="tab-symptoms" class="tab-btn active" onclick="switchTab('symptoms')">📋 Symptoms</button>
+      <button id="tab-history"  class="tab-btn" onclick="switchTab('history')">📊 History</button>
+      <button id="tab-reports"  class="tab-btn" onclick="switchTab('reports')">📄 Reports</button>
+      <button id="tab-doctors"  class="tab-btn" onclick="switchTab('doctors')">👩‍⚕️ Doctors</button>
+      <button id="tab-messages" class="tab-btn" onclick="switchTab('messages')">💬 Messages</button>
+    </div>
+
+    <!-- ═══ TAB: SYMPTOMS — 10-STAGE ADAPTIVE WIZARD ═══ -->
+    <div id="panel-symptoms" class="tab-panel active">
+      <div class="card fade-in-up" style="animation-delay:0.1s;">
+        <h2 class="serif" style="font-size:17px;font-weight:700;color:var(--text-dark);margin-bottom:4px;">Your Health Assessment</h2>
+        <p style="font-size:13px;color:var(--text-light);margin-bottom:16px;">Answer in your own time — you can skip any question, and your progress is saved on this device so you can resume later. "Not sure" is always a valid answer.</p>
+        <div id="wizard-container">
+          <p style="color:var(--text-light);font-size:14px;">Loading assessment…</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ TAB: HISTORY ═══ -->
+    <div id="panel-history" class="tab-panel">
+      <div class="card fade-in-up">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+          <h2 class="serif" style="font-size:17px;font-weight:700;color:var(--text-dark);">Symptom History</h2>
+          <button class="btn-outline-pink" style="padding:6px 14px;font-size:13px;" onclick="loadHistory()">↺ Refresh</button>
+        </div>
+        <!-- Risk Trend Chart -->
+        <div style="margin-bottom: 24px; padding: 16px; background: #fff5f7; border-radius: 16px; border: 1px dashed var(--pink-400);">
+          <h3 class="serif" style="font-size:15px; font-weight:700; color:var(--text-dark); margin-bottom:12px;">📈 Your Health Risk Trend</h3>
+          <div style="height: 200px; position: relative;">
+            <canvas id="riskTrendChart"></canvas>
+            <div id="no-history-msg" style="display:none; position:absolute; inset:0; flex-direction:column; align-items:center; justify-content:center; color:var(--text-light); font-size:13px;">
+              <p>No history available yet</p>
+            </div>
+          </div>
+        </div>
+        <div id="history-list">
+          <p style="color:var(--text-light);font-size:14px;text-align:center;padding:24px 0;">Loading history...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ TAB: REPORTS ═══ -->
+    <div id="panel-reports" class="tab-panel">
+      <div class="card fade-in-up">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+          <h2 class="serif" style="font-size:17px;font-weight:700;color:var(--text-dark);">My Reports</h2>
+          <button class="btn-outline-pink" style="padding:6px 14px;font-size:13px;" onclick="loadReportsList()">↺ Refresh</button>
+        </div>
+        <div id="reports-list">
+          <p style="color:var(--text-light);font-size:14px;text-align:center;padding:24px 0;">Loading reports...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ TAB: DOCTORS ═══ -->
+    <div id="panel-doctors" class="tab-panel">
+      <div class="card fade-in-up">
+        <h2 class="serif" style="font-size:17px;font-weight:700;color:var(--text-dark);margin-bottom:4px;">Available Doctors</h2>
+        <p style="font-size:13px;color:var(--text-light);margin-bottom:16px;">Send a consultation request to get expert advice</p>
+        <div id="doctors-list">
+          <p style="color:var(--text-light);font-size:14px;text-align:center;padding:24px 0;">Loading doctors...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ TAB: MESSAGES ═══ -->
+    <div id="panel-messages" class="tab-panel">
+      <div class="card fade-in-up">
+        <h2 class="serif" style="font-size:17px;font-weight:700;color:var(--text-dark);margin-bottom:4px;">Messages</h2>
+        <p style="font-size:13px;color:var(--text-light);margin-bottom:12px;">Chat with your doctor</p>
+
+        <!-- Consultation status banner -->
+        <div id="chat-status-banner" style="display:none;padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:13px;font-weight:500;"></div>
+
+        <!-- Chat status indicator (shown only once a consultation is connected) -->
+        <div class="chat-status" id="chat-connection-status" style="display:none;">
+          <div class="chat-status-dot"></div>
+          <span>Connected</span>
+        </div>
+
+        <div class="chat-container" id="chat-box">
+          <div style="text-align:center;padding:32px 0;">
+            <p style="font-size:24px;margin-bottom:6px;">💬</p>
+            <p style="color:var(--text-light);font-size:13px;">Messages will appear here once connected</p>
+          </div>
+        </div>
+        <div class="chat-input-wrap">
+          <input type="text" id="msg-input" class="form-input" placeholder="Type a message…" onkeydown="if(event.key==='Enter')handleSendMessage()"/>
+          <button id="btn-send-message" class="btn-pink" style="padding:11px 18px;" onclick="handleSendMessage()">Send</button>
+        </div>
+      </div>
+
+      <!-- ═══ ASK SHECARE AI — personal companion (below doctor chat, untouched above) ═══ -->
+      <div class="card fade-in-up" id="companion-card" style="margin-top:16px;">
+        <h2 class="serif" style="font-size:17px;font-weight:700;color:var(--text-dark);margin-bottom:4px;">Ask SheCare AI</h2>
+        <p style="font-size:13px;color:var(--text-light);margin-bottom:12px;">
+          Your personal health companion — answers from your own records.
+        </p>
+        <p id="companion-mode-note" style="font-size:12px;color:var(--text-light);margin-bottom:12px;"></p>
+        <div id="companion-consent-banner" style="display:none;padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:13px;background:var(--pink-50);color:var(--text-mid);">
+          The companion needs your permission to read your assessment records and remember facts.
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-mid);margin-bottom:12px;">
+          <input type="checkbox" id="companion-consent-toggle"> Use my health records for personalised answers
+        </label>
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+          <button id="companion-new-btn" class="btn-outline-pink" type="button">+ New conversation</button>
+          <button id="companion-memory-btn" class="btn-outline-pink" type="button">My memory</button>
+        </div>
+        <div id="companion-conv-list" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;"></div>
+        <div id="companion-chat-view">
+          <div id="companion-chat-box" class="chat-container" style="min-height:220px;"></div>
+          <div id="companion-suggested" style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;"></div>
+          <div id="companion-error" style="display:none;padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:13px;background:#fdecec;color:#9b2c2c;"></div>
+          <div class="chat-input-wrap">
+            <input type="text" id="companion-input" class="form-input" placeholder="Ask about your health, symptoms or results…" />
+            <button id="companion-send-btn" class="btn-pink" style="padding:11px 18px;" type="button">Send</button>
+          </div>
+        </div>
+        <div id="companion-memory-view" style="display:none;">
+          <button id="companion-memory-back" class="btn-outline-pink" type="button" style="margin-bottom:12px;">← Back to chat</button>
+          <h3 class="serif" style="font-size:15px;margin-bottom:8px;">My memory</h3>
+          <p style="font-size:12px;color:var(--text-light);margin-bottom:12px;">
+            Facts the companion remembers about you. Edit or delete any of them — the companion stops using deleted facts.
+          </p>
+          <div id="companion-memory-list"></div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /left col -->
+
+  <!-- RIGHT COL: RISK ANALYSIS PANEL -->
+  <div class="dashboard-col-right result-sticky">
+
+    <div class="card fade-in-up" style="animation-delay:0.15s;" id="risk-panel">
+      <h2 class="serif" style="font-size:16px;font-weight:700;color:var(--text-dark);margin-bottom:16px;">Risk Analysis</h2>
+      <p id="result-note" style="display:none;font-size:11px;color:var(--text-light);margin:-8px 0 12px;"></p>
+
+      <!-- Default empty state -->
+      <div id="risk-empty" style="text-align:center;padding:32px 0;">
+        <div style="font-size:48px;margin-bottom:12px;">🩺</div>
+        <p style="color:var(--text-mid);font-size:14px;">Submit your symptoms to see<br/>your PCOS risk analysis</p>
+      </div>
+
+      <!-- Result state (hidden until prediction) -->
+      <div id="risk-result" style="display:none;" class="result-section">
+
+        <!-- Risk label -->
+        <div style="text-align:center;margin-bottom:16px;">
+          <p style="font-size:13px;color:var(--text-light);margin-bottom:2px;">PCOS &amp; Related Disorders</p>
+          <h3 id="risk-label-text" class="serif" style="font-size:22px;font-weight:700;color:var(--pink-600);">—</h3>
+        </div>
+
+        <!-- Gauge -->
+        <div class="gauge-wrapper" style="margin-bottom:20px;">
+          <svg width="200" height="110" viewBox="0 0 200 110" class="gauge-svg">
+            <path d="M20,100 A80,80 0 0,1 180,100" fill="none" stroke="#f9d0dc" stroke-width="14" stroke-linecap="round"/>
+            <path id="gauge-arc" d="M20,100 A80,80 0 0,1 180,100" fill="none" stroke="#c94b6a" stroke-width="14" stroke-linecap="round"
+                  stroke-dasharray="251" stroke-dashoffset="251"
+                  style="transition: stroke-dashoffset 1s cubic-bezier(.4,0,.2,1), stroke 0.5s ease;"/>
+            <text x="100" y="92" text-anchor="middle" font-family="Playfair Display,serif" font-size="26" font-weight="700" fill="#3b1a2e" id="gauge-pct">—</text>
+            <text x="100" y="108" text-anchor="middle" font-family="DM Sans,sans-serif" font-size="11" fill="#b07090">Risk Score</text>
+          </svg>
+          <div class="gauge-label-row">
+            <span>Low</span>
+            <span>Moderate</span>
+            <span>High</span>
+          </div>
+        </div>
+
+        <!-- Reasons list -->
+        <div style="margin-bottom:20px;">
+          <p style="font-size:13px;font-weight:600;color:var(--text-dark);margin-bottom:8px;">🔍 Key Findings</p>
+          <ul id="reasons-list" style="list-style:none;display:flex;flex-direction:column;gap:6px;"></ul>
+        </div>
+
+        <!-- Suggestion -->
+        <div id="suggestion-box" style="border-radius:12px;padding:12px 16px;margin-bottom:20px;font-size:13px;font-weight:500;"></div>
+
+        <!-- Report + Appointment buttons -->
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <button id="btn-report" class="btn-pink w-full" style="justify-content:center;" onclick="downloadReport()">
+            <span id="btn-report-txt">📄 Download PDF Report</span>
+          </button>
+          <button id="btn-book-appointment" class="btn-outline-pink w-full" style="justify-content:center;" onclick="switchTab('doctors')">
+            🏥 Book Appointment
+          </button>
+        </div>
+
+      </div>
+    </div><!-- /risk-panel -->
+
+  </div><!-- /right col -->
+</div><!-- /dashboard-grid -->
+
+<!-- Footer -->
+<footer style="padding: 20px; text-align: center; color: var(--text-light); font-size: 12px;">
+  <p>Risk assessment only — not a medical diagnosis.</p>
+</footer>
+
+<!-- Toast -->
+<div id="toast-container" class="toast-container"></div>
+
+<script>
+// ── Config ──
+const API_BASE = (window.SHECARE_CONFIG && window.SHECARE_CONFIG.apiBase) || 'http://localhost:5000';
+
+// ── Auth helpers: forward the Supabase session token so the backend can
+// verify identity and run Supabase calls as this user (RLS). Demo users
+// have no session, so these return null and demo flows stay anonymous.
+async function getAccessToken() {
+  try {
+    const sb = getSupabase();
+    if (!sb) return null;
+    const { data: { session } } = await sb.auth.getSession();
+    return session ? session.access_token : null;
+  } catch (e) { return null; }
+}
+async function authHeaders(extra) {
+  const h = { 'Content-Type': 'application/json', ...(extra || {}) };
+  const token = await getAccessToken();
+  if (token) h['Authorization'] = 'Bearer ' + token;
+  return h;
+}
+let companionInitDone = false;
+
+// ── State ──
+let currentUser     = null;
+let lastResult      = null;
+let chipState       = { irregular_periods:0, weight_gain:0, acne:0, hair_growth:0, skin_darkening:0, fast_food:0 };
+let riskChart       = null;
+let activeChannel   = null;
+let activeConsultId = null;
+let chatPollTimer   = null;
+
+// ── Auth Guard + Init ──
+document.addEventListener('DOMContentLoaded', async () => {
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) {
+        const dbUser = await getUserData(session.user.id);
+        currentUser = {
+          id:    session.user.id,
+          email: session.user.email,
+          name:  dbUser?.name || session.user.user_metadata?.full_name || session.user.email.split('@')[0],
+          age:   dbUser?.age,
+          role:  dbUser?.role || 'patient'
+        };
+        // Guard: redirect doctors away
+        if (currentUser.role === 'doctor') {
+          window.location.href = 'doctor_dashboard.html';
+          return;
+        }
+        localStorage.setItem('shecare_user', JSON.stringify(currentUser));
+        initUI();
+        return;
+      }
+    } catch(e) { console.warn('Supabase session check:', e.message); }
+  }
+
+  // Fallback: localStorage
+  const saved = localStorage.getItem('shecare_user');
+  if (!saved) { window.location.href = 'login.html'; return; }
+  try {
+    currentUser = JSON.parse(saved);
+    if (currentUser.role === 'doctor') { window.location.href = 'doctor_dashboard.html'; return; }
+    initUI();
+  } catch(e) {
+    localStorage.removeItem('shecare_user');
+    window.location.href = 'login.html';
+  }
+});
+
+function initUI() {
+  const initials = (currentUser.name || 'U').charAt(0).toUpperCase();
+  document.getElementById('nav-avatar').textContent   = initials;
+  document.getElementById('nav-name').textContent     = currentUser.name || currentUser.email || 'User';
+  document.getElementById('welcome-name').textContent = (currentUser.name || 'friend').split(' ')[0];
+  // Start the 10-stage adaptive wizard (pre-fills age from the profile).
+  if (window.SheCareWizard) {
+    const resumed = window.SheCareWizard.init(currentUser.id, currentUser.age);
+    if (resumed) showToast('Welcome back — your assessment progress was restored', 'info');
+  }
+  // Restore the last Analyze result so a reload does not blank the panel.
+  restoreLastResult();
+}
+
+// ── PERSIST / RESTORE LAST RESULT ───────────────────────────
+// Real users: /predict already saved the record to health_records
+// exactly once, so restore fetches the latest record (Supabase client
+// first, Flask /health/history as fallback). Demo users: the backend
+// deliberately skips their save, so the result lives in localStorage.
+// Demo logins get a fresh timestamped id each time, so demo results
+// use one stable key shared by all demo patients.
+function isDemoUser() {
+  return !!currentUser.isDemo || String(currentUser.id || '').startsWith('demo-');
+}
+function lastResultKey() {
+  return isDemoUser() ? 'shecare_last_result_demo'
+                      : 'shecare_last_result_' + currentUser.id;
+}
+function showResultNote(text) {
+  const el = document.getElementById('result-note');
+  if (!el) return;
+  if (text) { el.textContent = text; el.style.display = 'block'; }
+  else { el.style.display = 'none'; }
+}
+function persistLastResult() {
+  if (!lastResult) return;
+  try { localStorage.setItem(lastResultKey(), JSON.stringify(lastResult)); } catch (e) {}
+}
+function restoreFormFromResult(r) {
+  if (window.SheCareWizard) window.SheCareWizard.restoreFromRecord(r);
+}
+function normalizeHistoryRecord(rec) {
+  // health_records rows store flat symptom fields + a symptoms JSON
+  // snapshot, but no `explanation` (that is computed per /predict call).
+  const s = rec.symptoms && typeof rec.symptoms === 'object' ? rec.symptoms : rec;
+  const bool = v => (v === true || v === 1 || v === '1' || v === 'true') ? 1 : 0;
+  return {
+    user_id: rec.user_id || currentUser.id,
+    cycle_length: parseInt(s.cycle_length ?? rec.cycle_length ?? 28),
+    pain_level: parseInt(s.pain_level ?? rec.pain_level ?? 1),
+    irregular_periods: bool(s.irregular_periods ?? rec.irregular_periods),
+    weight_gain: bool(s.weight_gain ?? rec.weight_gain),
+    acne: bool(s.acne ?? rec.acne),
+    hair_growth: bool(s.hair_growth ?? rec.hair_growth),
+    skin_darkening: bool(s.skin_darkening ?? rec.skin_darkening),
+    fast_food: bool(s.fast_food ?? rec.fast_food),
+    risk: rec.risk, score: rec.score,
+    risk_label: rec.risk_label, risk_percent: rec.risk_percent,
+    reasons: rec.reasons || [], suggestion: rec.suggestion || '',
+    explanation: [],
+    name: currentUser.name, age: currentUser.age || '—',
+    model_probability: (s.model_probability != null ? s.model_probability : rec.model_probability),
+    missing_features: s.missing_features || [],
+    adolescent_pathway: !!(s.adolescent_pathway || rec.adolescent_pathway),
+    created_at: rec.created_at
+  };
+}
+async function restoreLastResult() {
+  try {
+    if (isDemoUser()) {
+      const raw = localStorage.getItem(lastResultKey());
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      lastResult = saved;
+      restoreFormFromResult(saved);
+      renderResult(saved);
+      if (saved.created_at) showResultNote('Last result • ' + new Date(saved.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
+      return;
+    }
+    // Real user: latest health record, Supabase client first.
+    let records = [];
+    try { records = await getHealthHistory(currentUser.id); } catch (e) {}
+    if (!records || !records.length) {
+      try {
+        const res = await fetch(`${API_BASE}/health/history?user_id=${encodeURIComponent(currentUser.id)}`, { headers: await authHeaders() });
+        const data = await res.json();
+        if (Array.isArray(data)) records = data;
+      } catch (e) {}
+    }
+    if (records && records.length) {
+      const restored = normalizeHistoryRecord(records[0]);
+      lastResult = restored;
+      restoreFormFromResult(restored);
+      renderResult(restored);
+      renderReportDetail(restored);
+      if (restored.created_at) showResultNote('Last saved result • ' + new Date(restored.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
+      return;
+    }
+    // Fallback: local cache from a previous Analyze on this device.
+    const raw = localStorage.getItem(lastResultKey());
+    if (raw) {
+      const saved = JSON.parse(raw);
+      lastResult = saved;
+      restoreFormFromResult(saved);
+      renderResult(saved);
+      showResultNote('Last result on this device');
+    }
+  } catch (e) {
+    console.warn('[Restore] could not restore last result:', e.message);
+  }
+}
+// Rule-based fallback, mirroring backend/app.py /predict exactly
+// (same weights, bands and percents) — used only if the backend call fails.
+function computeLocalPrediction(payload) {
+  let score = 0; const factors = [];
+  const add = (cond, w, factor, reason) => { if (cond) { score += w; factors.push({ factor, weight: w, reason }); } };
+  add(payload.cycle_length > 35, 2, 'Irregular cycle (>35 days)', 'Irregular cycle detected');
+  add(payload.pain_level > 6, 2, 'High pain level', 'High pain level observed');
+  add(payload.irregular_periods === 1, 3, 'Irregular periods', 'Irregular periods reported');
+  add(payload.weight_gain === 1, 2, 'Weight gain', 'Weight gain pattern noticed');
+  add(payload.acne === 1, 2, 'Acne (hormonal)', 'Hormonal acne observed');
+  add(payload.hair_growth === 1, 1, 'Excessive hair growth', 'Hormonal hair growth noted');
+  add(payload.skin_darkening === 1, 1, 'Skin darkening', 'Skin darkening (hormonal marker)');
+  add(payload.fast_food === 1, 1, 'Regular fast food', 'Diet pattern may affect hormones');
+  const risk = score >= 7 ? 2 : score >= 4 ? 1 : 0;
+  const labels = ['Low Risk', 'Moderate Risk', 'High Risk'];
+  const total = factors.reduce((a, f) => a + f.weight, 0) || 1;
+  return {
+    risk, score,
+    risk_label: labels[risk],
+    risk_percent: [20, 62, 85][risk],
+    reasons: [...new Set(factors.map(f => f.reason))],
+    suggestion: risk === 0 ? 'Maintain a healthy lifestyle with regular exercise and a balanced diet.'
+      : risk === 1 ? 'Monitor your symptoms closely and consider consulting a gynecologist soon.'
+      : 'Immediate gynecologist consultation strongly recommended. High PCOS risk detected.',
+    explanation: factors.map(f => ({ factor: f.factor, contribution: Math.round((f.weight / total) * 100) }))
+  };
+}
+
+// ── Tab switching ──
+function switchTab(tab) {
+  ['symptoms','history','reports','doctors','messages'].forEach(t => {
+    document.getElementById('panel-'+t).classList.remove('active');
+    document.getElementById('tab-'+t).classList.remove('active');
+    const navLink = document.querySelector(`.nav-link[onclick*="${t}"]`);
+    if (navLink) navLink.classList.remove('active');
+  });
+  document.getElementById('panel-'+tab).classList.add('active');
+  document.getElementById('tab-'+tab).classList.add('active');
+  const navLink = document.querySelector(`.nav-link[onclick*="${tab}"]`);
+  if (navLink) navLink.classList.add('active');
+
+  if (tab === 'history')  loadHistory();
+  if (tab === 'reports')  loadReportsList();
+  if (tab === 'doctors')  loadDoctors();
+  if (tab === 'messages') initMessages();
+}
+
+// ── PREDICTION ──
+async function submitPrediction() {
+  if (!window.SheCareWizard) { showToast('Assessment is still loading — please try again', 'error'); return; }
+  const wiz = window.SheCareWizard.collectPayload();
+  // Age is the only required question (stage 1); everything else may be skipped.
+  if (wiz.age == null) {
+    showToast('Please answer your age in Stage 1 to continue', 'error');
+    return;
+  }
+  const btn = document.getElementById('wizard-submit');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Analyzing…'; }
+  window.predictionStart = performance.now();
+
+  const payload = {
+    user_id: currentUser.id,
+    age: wiz.age, bmi: wiz.bmi,
+    weight_kg: wiz.weight_kg, height_cm: wiz.height_cm,
+    cycle_regularity: wiz.cycle_regularity,
+    bleed_duration_days: wiz.bleed_duration_days,
+    weight_gain: wiz.weight_gain, hair_growth: wiz.hair_growth,
+    skin_darkening: wiz.skin_darkening, hair_loss: wiz.hair_loss,
+    pimples: wiz.pimples, fast_food: wiz.fast_food,
+    exercise_regular: wiz.exercise_regular,
+    cycle_length: wiz.cycle_length, pain_level: wiz.pain_level,
+    adolescent_pathway: wiz.adolescent_pathway,
+    // Back-compat aliases for the old 8-field shape:
+    irregular_periods: wiz.cycle_regularity,
+    acne: wiz.pimples,
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/predict`, {
+      method: 'POST',
+      headers: await authHeaders(),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Server error: ${res.status}`);
+    if (data.error) throw new Error(data.error);
+
+    lastResult = { ...payload, ...data, _info: wiz._info,
+      name: currentUser.name, age: currentUser.age || wiz.age || '—',
+      created_at: new Date().toISOString() };
+    renderResult(data);
+    renderReportDetail(lastResult);
+    showResultNote('Saved');
+    persistLastResult();
+    if (window.SheCareWizard) window.SheCareWizard.clearDraft();
+    showToast('✅ Analysis complete!', 'success');
+    if (data.risk === 2) {
+      setTimeout(() => showToast('⚠️ High risk detected — consider consulting a doctor', 'error'), 1500);
+    }
+  } catch (e) {
+    console.warn('[Predict] backend failed, using local estimate:', e.message);
+    try {
+      const local = computeLocalPrediction(payload);
+      lastResult = { ...payload, ...local, _info: wiz._info,
+        name: currentUser.name, age: currentUser.age || wiz.age || '—',
+        created_at: new Date().toISOString() };
+      renderResult(local);
+      renderReportDetail(lastResult);
+      showResultNote('Local estimate — not saved (backend unavailable)');
+      persistLastResult();
+      showToast('⚠️ Backend unavailable — showing a local estimate, not saved', 'info');
+    } catch (e2) {
+      showToast('Analysis error: ' + e.message, 'error');
+      console.error('[Predict]', e);
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = '🔍 Analyze My Symptoms'; }
+  }
+}
+
+// ── PERSONALISED ON-SCREEN REPORT ──
+// Every assessment produces an individual report: summary, screening
+// outcome + calibrated model probability (labelled as a screening
+// probability, never a diagnosis), relevant symptoms, risk indicators,
+// missing information / limitations, explanation, next steps, when to
+// seek care, and questions for a gynecologist.
+function renderReportDetail(r) {
+  let box = document.getElementById('report-detail');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'report-detail';
+    box.style.cssText = 'margin-top:16px;text-align:left;';
+    document.getElementById('risk-result').appendChild(box);
+  }
+  const prob = (r.model_probability != null)
+    ? `<p style="font-size:13px;color:var(--text-mid);margin-bottom:6px;"><strong>Screening probability:</strong> ${Math.round(r.model_probability * 100)}% — this is a screening estimate from the model, <em>not a diagnosis</em>.</p>`
+    : `<p style="font-size:13px;color:var(--text-mid);margin-bottom:6px;"><strong>Screening probability:</strong> not available for this result (rule-based only).</p>`;
+  const missing = (r.missing_features && r.missing_features.length)
+    ? `<p style="font-size:13px;color:var(--text-mid);margin-bottom:6px;"><strong>Missing information:</strong> ${r.missing_features.join(', ')} were not answered, so typical values were used for them and the result is less certain. This questionnaire cannot replace blood tests, ultrasound or a clinical examination.</p>`
+    : `<p style="font-size:13px;color:var(--text-mid);margin-bottom:6px;"><strong>Missing information:</strong> all core questions were answered. This questionnaire still cannot replace blood tests, ultrasound or a clinical examination.</p>`;
+  const info = r._info || {};
+  const answered = [];
+  if (info.family_pcos === 1) answered.push('Family history of PCOS');
+  if (info.family_diabetes === 1) answered.push('Family history of diabetes');
+  if (info.prev_diagnosed_pcos === 1) answered.push('Previously diagnosed with PCOS');
+  if (info.periods_affect_life === 1) answered.push('Symptoms regularly affect daily life');
+  if (info.pain_timing) answered.push('Pain worst: ' + info.pain_timing);
+  const extra = answered.length
+    ? `<p style="font-size:13px;color:var(--text-mid);margin-bottom:6px;"><strong>Also noted:</strong> ${answered.join('; ')}.</p>` : '';
+  const steps = r.risk === 2
+    ? ['Book a gynecology consultation promptly — within the next 1–2 weeks.', 'Keep a record of periods, pain and symptoms until the visit.', 'Bring this report and any previous test results to the appointment.']
+    : r.risk === 1
+    ? ['Monitor your symptoms over the next 2–3 cycles.', 'Consider a gynecology consultation to discuss this result.', 'Maintain regular exercise and a balanced diet; limit frequent fast food.']
+    : ['Keep tracking your cycles — re-assess if anything changes.', 'Maintain regular exercise and a balanced diet.', 'See a doctor sooner if periods become irregular or pain increases.'];
+  box.innerHTML = `
+    <div style="border-top:1px solid var(--border);padding-top:14px;">
+      <p style="font-size:13px;font-weight:600;color:var(--text-dark);margin-bottom:8px;">📄 Your Personalised Report</p>
+      ${prob}
+      <p style="font-size:13px;color:var(--text-mid);margin-bottom:6px;"><strong>What this means:</strong> ${r.suggestion || ''}</p>
+      ${missing}
+      ${extra}
+      ${r.adolescent_pathway ? '<p style="font-size:13px;color:#92400e;background:#fff7ed;border-radius:8px;padding:8px 10px;margin-bottom:6px;">Adolescent pathway: adult PCOS criteria were not applied to this result.</p>' : ''}
+      <p style="font-size:13px;font-weight:600;color:var(--text-dark);margin:10px 0 4px;">Recommended next steps</p>
+      <ul style="font-size:13px;color:var(--text-mid);padding-left:18px;margin-bottom:8px;">${steps.map(s2 => `<li style="margin-bottom:3px;">${s2}</li>`).join('')}</ul>
+      <p style="font-size:13px;font-weight:600;color:var(--text-dark);margin:10px 0 4px;">When to seek medical attention</p>
+      <p style="font-size:13px;color:var(--text-mid);margin-bottom:8px;">Seek urgent care (108 / 112 in India) for very heavy bleeding, severe pain, fainting, or fever with pelvic pain. See a doctor soon if periods are frequently irregular or pain regularly interferes with daily life.</p>
+      <p style="font-size:13px;font-weight:600;color:var(--text-dark);margin:10px 0 4px;">Questions to discuss with a gynecologist</p>
+      <ul style="font-size:13px;color:var(--text-mid);padding-left:18px;">${['Based on my screening result, which tests (if any) do I need?', 'Could my symptoms be PCOS, or something else?', 'What lifestyle changes would help most in my case?', 'How often should I be followed up?'].map(q => `<li style="margin-bottom:3px;">${q}</li>`).join('')}</ul>
+      <p style="font-size:11px;color:var(--text-light);margin-top:10px;overflow-wrap:break-word;word-break:break-word;">Assessment date: ${r.created_at ? new Date(r.created_at).toLocaleString('en-IN') : '—'} · Report ID: ${r.report_id || 'generated on PDF download'}</p>
+    </div>`;
+}
+
+// ── RENDER RESULT ──
+function renderResult(data) {
+  const { risk, score, reasons, suggestion, risk_label, risk_percent, explanation } = data;
+
+  document.getElementById('risk-empty').style.display  = 'none';
+  document.getElementById('risk-result').style.display = 'block';
+
+  const colors      = { 0: '#16a34a', 1: '#c94b6a', 2: '#dc2626' };
+  const riskColor   = colors[risk] || '#c94b6a';
+
+  document.getElementById('risk-label-text').textContent = risk_label;
+  document.getElementById('risk-label-text').style.color = riskColor;
+
+  // Gauge arc
+  const offset = 251 - (risk_percent / 100) * 251;
+  const arc    = document.getElementById('gauge-arc');
+  arc.style.stroke = riskColor;
+  setTimeout(() => { arc.setAttribute('stroke-dashoffset', offset); }, 50);
+  document.getElementById('gauge-pct').textContent = risk_percent + '%';
+
+  // ── Key Findings with contribution percentages (from backend explanation field) ──
+  const ul = document.getElementById('reasons-list');
+  ul.innerHTML = '';
+
+  if (explanation && explanation.length > 0) {
+    explanation.forEach(item => {
+      const li = document.createElement('li');
+      li.style.cssText = 'margin-bottom:8px;';
+      li.innerHTML = `
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-mid);margin-bottom:3px;">
+          <span>${item.factor}</span>
+          <span style="font-weight:600;">${item.contribution}%</span>
+        </div>
+        <div style="height:6px;background:#f9d0dc;border-radius:10px;overflow:hidden;">
+          <div style="height:100%;width:${item.contribution}%;background:${riskColor};border-radius:10px;transition:width 0.6s ease;"></div>
+        </div>
+      `;
+      ul.appendChild(li);
+    });
+  } else if (score === 0) {
+    ul.innerHTML = '<li style="font-size:13px;color:#16a34a;">✓ No significant risk factors detected</li>';
+  } else if (reasons && reasons.length > 0) {
+    reasons.forEach(r => {
+      const li = document.createElement('li');
+      li.style.cssText = 'font-size:13px;color:var(--text-mid);padding:4px 0;border-bottom:1px solid var(--border);';
+      li.textContent = '• ' + r;
+      ul.appendChild(li);
+    });
+  }
+
+  // Screening probability (model) — shown under the gauge when available
+  let probEl = document.getElementById('model-prob-note');
+  if (!probEl) {
+    probEl = document.createElement('p');
+    probEl.id = 'model-prob-note';
+    probEl.style.cssText = 'font-size:12px;color:var(--text-mid);text-align:center;margin:-8px 0 12px;';
+    document.getElementById('gauge-pct').closest('.gauge-wrapper').after(probEl);
+  }
+  probEl.textContent = (data.model_probability != null)
+    ? `Screening probability: ${Math.round(data.model_probability * 100)}% (screening estimate, not a diagnosis)`
+    : '';
+
+  // Suggestion
+  const box = document.getElementById('suggestion-box');
+  const suggBg  = { 0: '#dcfce7', 1: '#fff7ed', 2: '#fee2e2' };
+  const suggClr = { 0: '#166534', 1: '#92400e', 2: '#991b1b' };
+  box.style.background = suggBg[risk];
+  box.style.color      = suggClr[risk];
+  box.innerHTML = `<strong>💡 Recommendation:</strong><br/>${suggestion}`;
+
+  // Performance timing
+  if (window.predictionStart) {
+    const duration = Math.round(performance.now() - window.predictionStart);
+    console.log(`[Predict] ⚡ ${duration}ms`);
+    window.predictionStart = null;
+  }
+}
+
+// ── DOWNLOAD PDF REPORT ──
+async function downloadReport() {
+  if (!lastResult) { showToast('Please run an analysis first', 'error'); return; }
+
+  const btn = document.getElementById('btn-report');
+  const txt = document.getElementById('btn-report-txt');
+  btn.disabled = true;
+  txt.innerHTML = '<span class="spinner" style="width:14px;height:14px;border-width:2px;margin-right:6px;"></span> Generating...';
+
+  // NOTE (fix: double-save): /generate-report already uploads the PDF to
+  // Storage and inserts the ONE reports row. The frontend must NOT upload
+  // or insert a second copy — the old code did both via uploadPDF() +
+  // saveReport(), creating a duplicate row and file for every report.
+  const info = lastResult._info || {};
+  const payload = {
+    user_id: currentUser.id,
+    name: currentUser.name || 'Patient',
+    age: currentUser.age || lastResult.age || 'N/A',
+    risk: lastResult.risk,
+    score: lastResult.score,
+    reasons: lastResult.reasons,
+    explanation: lastResult.explanation || [],
+    suggestion: lastResult.suggestion,
+    model_probability: lastResult.model_probability,
+    missing_features: lastResult.missing_features || [],
+    adolescent_pathway: !!lastResult.adolescent_pathway,
+    risk_indicators: [
+      ...(info.family_pcos === 1 ? ['Family history of PCOS'] : []),
+      ...(info.prev_diagnosed_pcos === 1 ? ['Previously diagnosed with PCOS'] : []),
+      ...(info.periods_affect_life === 1 ? ['Symptoms regularly affect daily life'] : []),
+    ],
+    next_steps: lastResult.risk === 2
+      ? ['Book a gynecology consultation promptly — within the next 1–2 weeks.', 'Keep a record of periods, pain and symptoms until the visit.', 'Bring this report and any previous test results to the appointment.']
+      : lastResult.risk === 1
+      ? ['Monitor your symptoms over the next 2–3 cycles.', 'Consider a gynecology consultation to discuss this result.', 'Maintain regular exercise and a balanced diet; limit frequent fast food.']
+      : ['Keep tracking your cycles — re-assess if anything changes.', 'Maintain regular exercise and a balanced diet.', 'See a doctor sooner if periods become irregular or pain increases.'],
+    questions: ['Based on my screening result, which tests (if any) do I need?', 'Could my symptoms be PCOS, or something else?', 'What lifestyle changes would help most in my case?', 'How often should I be followed up?'],
+    symptoms: {
+      cycle_length: lastResult.cycle_length,
+      pain_level: lastResult.pain_level,
+      irregular_periods: lastResult.cycle_regularity,
+      weight_gain: lastResult.weight_gain,
+      acne: lastResult.pimples,
+      hair_growth: lastResult.hair_growth,
+      skin_darkening: lastResult.skin_darkening,
+      fast_food: lastResult.fast_food,
+      hair_loss: lastResult.hair_loss,
+      exercise_regular: lastResult.exercise_regular,
+      bleed_duration_days: lastResult.bleed_duration_days,
+      bmi: lastResult.bmi,
+    }
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/generate-report`, {
+      method: 'POST',
+      headers: await authHeaders(),
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || 'Report generation failed');
+    }
+    const reportId = res.headers.get('X-Report-ID');
+    if (reportId) { lastResult.report_id = reportId; persistLastResult(); renderReportDetail(lastResult); }
+    const blob = await res.blob();
+
+    // Download for user (the backend already saved the single reports row).
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `shecare_report_${(currentUser.name || 'patient').replace(/\s+/g,'_')}.pdf`;
+    a.click();
+    URL.revokeObjectURL(url);
+
+    showToast('✅ Report generated & saved!', 'success');
+    if (document.getElementById('panel-reports').classList.contains('active')) {
+      loadReportsList();
+    }
+  } catch (e) {
+    showToast('Report error: ' + e.message, 'error');
+    console.error('[Report]', e);
+  } finally {
+    btn.disabled = false;
+    txt.innerHTML = '📄 Download PDF Report';
+  }
+}
+
+// ── LOAD HISTORY ──
+async function loadHistory() {
+  const container = document.getElementById('history-list');
+  container.innerHTML = '<div style="text-align:center;padding:32px 0;"><span class="spinner" style="border-top-color:var(--pink-600);width:24px;height:24px;"></span></div>';
+
+  try {
+    let data = [];
+    if (!currentUser.isDemo) {
+      data = await getHealthHistory(currentUser.id);
+    }
+    if (!data || !data.length) {
+      const res = await fetch(`${API_BASE}/health/history?user_id=${currentUser.id}`);
+      data = await res.json();
+    }
+
+    if (!data || !data.length) {
+      container.innerHTML = `
+        <div style="text-align:center;padding:40px 24px;">
+          <div style="font-size:48px;margin-bottom:12px;opacity:0.5;">📈</div>
+          <p style="color:var(--text-dark);font-size:15px;font-weight:600;">No health records yet</p>
+          <p style="color:var(--text-light);font-size:13px;margin-top:4px;">Submit your symptoms to start tracking.</p>
+        </div>`;
+      document.getElementById('no-history-msg').style.display = 'flex';
+      if (riskChart) riskChart.destroy();
+      return;
+    }
+    document.getElementById('no-history-msg').style.display = 'none';
+    renderRiskChart(data);
+
+    const riskLabels = { 0: 'Low', 1: 'Moderate', 2: 'High' };
+    const riskBadge  = { 0: 'badge-low', 1: 'badge-moderate', 2: 'badge-high' };
+
+    container.innerHTML = data.map(r => `
+      <div class="hist-row">
+        <div>
+          <p style="font-size:13px;font-weight:600;color:var(--text-dark);">Cycle: ${r.cycle_length} days · Pain: ${r.pain_level}/10</p>
+          <p style="font-size:11px;color:var(--text-light);margin-top:2px;">${new Date(r.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</p>
+        </div>
+        <span class="badge ${riskBadge[r.risk] || 'badge-moderate'}">${riskLabels[r.risk] || '—'}</span>
+        <span style="font-size:12px;color:var(--text-light);">Score: ${r.score}</span>
+      </div>
+    `).join('');
+  } catch(e) {
+    container.innerHTML = `<div style="text-align:center;padding:24px;background:#fee2e2;border-radius:12px;color:#dc2626;font-size:13px;">❌ Error: ${e.message}</div>`;
+  }
+}
+
+// ── RENDER RISK CHART ──
+function renderRiskChart(data) {
+  const ctx    = document.getElementById('riskTrendChart').getContext('2d');
+  const sorted = [...data].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  const labels = sorted.map(r => new Date(r.created_at).toLocaleDateString('en-IN', { day:'numeric', month:'short' }));
+  const scores = sorted.map(r => r.score);
+
+  if (riskChart) riskChart.destroy();
+
+  const gradient = ctx.createLinearGradient(0, 0, 0, 200);
+  gradient.addColorStop(0, 'rgba(201, 75, 106, 0.3)');
+  gradient.addColorStop(1, 'rgba(201, 75, 106, 0)');
+
+  riskChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Risk Score',
+        data: scores,
+        borderColor: '#c94b6a',
+        backgroundColor: gradient,
+        borderWidth: 3,
+        fill: true,
+        tension: 0.4,
+        pointBackgroundColor: '#fff',
+        pointBorderColor: '#c94b6a',
+        pointBorderWidth: 2,
+        pointRadius: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, max: 14, ticks: { stepSize: 2 } },
+        x: { grid: { display: false } }
+      }
+    }
+  });
+}
+
+// ── LOAD REPORTS LIST ──
+async function loadReportsList() {
+  const container = document.getElementById('reports-list');
+  container.innerHTML = '<div style="text-align:center;padding:24px 0;"><span class="spinner" style="border-top-color:var(--pink-600);width:20px;height:20px;"></span></div>';
+
+  try {
+    let reports = [];
+    if (!currentUser.isDemo) {
+      reports = await getReports(currentUser.id);
+    }
+    if (!reports || !reports.length) {
+      try {
+        const res = await fetch(`${API_BASE}/reports?user_id=${encodeURIComponent(currentUser.id)}`, { headers: await authHeaders() });
+        const data = await res.json();
+        if (Array.isArray(data)) reports = data;
+      } catch (e) {}
+    }
+
+    if (!reports || !reports.length) {
+      container.innerHTML = `
+        <div style="text-align:center;padding:40px 24px;">
+          <div style="font-size:48px;margin-bottom:12px;opacity:0.5;">📄</div>
+          <p style="color:var(--text-dark);font-size:15px;font-weight:600;">No reports yet</p>
+          <p style="color:var(--text-light);font-size:13px;margin-top:4px;">Generate a report after analyzing your symptoms.</p>
+          <button class="btn-pink" style="margin-top:16px;padding:10px 20px;font-size:13px;" onclick="switchTab('symptoms')">
+            📋 Go Analyze Symptoms
+          </button>
+        </div>`;
+      return;
+    }
+
+    const riskBadge = { 'Low Risk': 'badge-low', 'Moderate Risk': 'badge-moderate', 'High Risk': 'badge-high' };
+
+    container.innerHTML = reports.map(r => `
+      <div class="report-item">
+        <div>
+          <p style="font-size:14px;font-weight:600;color:var(--text-dark);">
+            ${new Date(r.created_at).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}
+          </p>
+          <p style="font-size:12px;color:var(--text-light);margin-top:2px;">Score: ${r.risk_score ?? '—'}</p>
+          ${r.summary ? `<p style="font-size:12px;color:var(--text-mid);margin-top:4px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${r.summary}</p>` : ''}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="badge ${riskBadge[r.risk_level] || 'badge-moderate'}">${r.risk_level || '—'}</span>
+          ${r.pdf_url
+            ? `<a href="${r.pdf_url}" target="_blank" class="btn-outline-pink" style="padding:6px 12px;font-size:12px;text-decoration:none;">📄 View</a>`
+            : `<span style="font-size:11px;color:var(--text-light);">No PDF</span>`
+          }
+        </div>
+      </div>
+    `).join('');
+  } catch(e) {
+    container.innerHTML = `<p style="color:#dc2626;font-size:13px;text-align:center;">Error: ${e.message}</p>`;
+  }
+}
+
+// ── REQUESTED-DOCTOR STATE (persists across reloads) ────────
+// Demo users get a fresh id on every login, so their requested list
+// uses one stable demo key; real users get a per-user key.
+function requestedDoctorsKey() {
+  return isDemoUser() ? 'shecare_requested_doctors_demo'
+                      : 'shecare_requested_doctors_' + currentUser.id;
+}
+function getRequestedDoctors() {
+  try { return JSON.parse(localStorage.getItem(requestedDoctorsKey()) || '[]'); }
+  catch (e) { return []; }
+}
+function markDoctorRequested(doctorId) {
+  try {
+    const list = getRequestedDoctors();
+    if (!list.includes(doctorId)) {
+      list.push(doctorId);
+      localStorage.setItem(requestedDoctorsKey(), JSON.stringify(list));
+    }
+  } catch (e) {}
+}
+
+// ── LOAD DOCTORS ──
+// Primary source is the Flask /api/doctors endpoint. Supabase is only
+// a fallback when the API fails, and the UI says so when it is used.
+// There is NO hardcoded doctor list anywhere in this file, so a failed
+// API can never silently render stale or wrong doctors.
+async function loadDoctors() {
+  const container = document.getElementById('doctors-list');
+  container.innerHTML = '<p style="color:var(--text-light);font-size:14px;text-align:center;padding:20px 0;">Loading doctors…</p>';
+  const requested = new Set(getRequestedDoctors().map(String));
+
+  let doctors = [];
+  let sourceNote = '';
+  try {
+    const res = await fetch(`${API_BASE}/doctors`);
+    if (!res.ok) throw new Error('Doctor directory unavailable');
+    doctors = await res.json();
+  } catch (e) {
+    console.warn('[Doctors] API failed, trying Supabase fallback:', e.message);
+  }
+  if (!doctors || !doctors.length) {
+    try {
+      doctors = await getDoctors();
+      if (doctors && doctors.length) {
+        sourceNote = 'Doctor list loaded from the backup directory — details may be slightly out of date.';
+      }
+    } catch (e) { console.warn('[Doctors] Supabase fallback failed:', e.message); }
+  }
+
+  if (!doctors || !doctors.length) {
+    container.innerHTML = `
+      <div style="text-align:center;padding:24px 0;">
+        <p style="color:var(--text-light);font-size:14px;">No doctors available right now.</p>
+        <p style="font-size:12px;color:var(--text-light);margin-top:8px;">Please check your connection and try again shortly.</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML =
+    (isDemoUser()
+      ? `<p style="font-size:12px;color:var(--text-light);margin-bottom:10px;">Demo mode — consultation requests are saved on this device only. Log in with a real account to send a real request.</p>` : '')
+    + (sourceNote
+      ? `<p style="font-size:12px;color:#92400e;background:#fff7ed;border-radius:8px;padding:8px 10px;margin-bottom:10px;">${sourceNote}</p>` : '')
+    + doctors.map(d => {
+      const already = requested.has(String(d.id));
+      return `
+      <div class="doctor-card" style="margin-bottom:10px;">
+        <div class="doctor-card-top">
+          <div class="doctor-card-info">
+            <div class="avatar" style="width:48px;height:48px;font-size:20px;flex-shrink:0;">${(d.name||'D').charAt(0)}</div>
+            <div class="doctor-card-info-text">
+              <p style="font-size:14px;font-weight:600;color:var(--text-dark);">${d.name || 'Doctor'}</p>
+              <p style="font-size:12px;color:var(--text-light);">🩺 ${d.specialization || 'Gynecologist'}</p>
+              ${d.location ? `<p style="font-size:11px;color:var(--text-light);">📍 ${d.location}</p>` : ''}
+              ${d.rating ? `<p style="font-size:11px;color:#f59e0b;">⭐ ${d.rating} / 5.0</p>` : ''}
+            </div>
+          </div>
+          ${already
+            ? `<button class="btn-pink consult-btn" style="padding:8px 16px;font-size:13px;background:#dcfce7;color:#16a34a;" disabled>✓ Requested${isDemoUser() ? ' (demo)' : ''}</button>`
+            : `<button class="btn-pink consult-btn" style="padding:8px 16px;font-size:13px;"
+            id="consult-btn-${d.id}"
+            onclick="sendConsultRequest('${d.id}', '${(d.name||'Doctor').replace(/'/g,"\\'")}', this)">
+            Consult
+          </button>`}
+        </div>
+        ${d.bio ? `<p style="font-size:12px;color:var(--text-mid);margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">${d.bio}</p>` : ''}
+      </div>
+    `;}).join('');
+}
+
+// ── SEND CONSULTATION REQUEST ──
+// Real users go through the Flask backend with the session Bearer
+// token: the backend verifies the token and forwards it to Supabase,
+// so the RLS policy (auth.uid() = patient_id) passes. NEVER insert
+// into `consultations` directly from the browser again — the anon-key
+// insert fails RLS and the raw database error was shown to the user.
+// Demo users have a fake id, so a real row can never be created for
+// them: the request is stored on this device only.
+async function sendConsultRequest(doctorId, doctorName, btnEl) {
+  const originalText = btnEl.innerHTML;
+  btnEl.disabled = true;
+  btnEl.innerHTML = '<span class="spinner" style="width:14px;height:14px;border-width:2px;"></span>';
+
+  try {
+    if (isDemoUser()) {
+      markDoctorRequested(doctorId);
+      showToast('Demo request saved on this device — log in with a real account to send a real consultation request.', 'info');
+      btnEl.innerHTML = '✓ Requested (demo)';
+      btnEl.style.background = '#dcfce7';
+      btnEl.style.color = '#16a34a';
+      return;
+    }
+
+    const res = await fetch(`${API_BASE}/request-doctor`, {
+      method: 'POST',
+      headers: await authHeaders(),
+      body: JSON.stringify({ patient_id: currentUser.id, doctor_id: doctorId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || data.message || `Server error: ${res.status}`);
+    }
+    markDoctorRequested(doctorId);
+    showToast(`✅ Consultation request sent to ${doctorName}!`, 'success');
+    btnEl.innerHTML = '✓ Requested';
+    btnEl.style.background = '#dcfce7';
+    btnEl.style.color = '#16a34a';
+  } catch(e) {
+    // Never show a raw database/RLS error to the user — log it, show a
+    // plain message.
+    console.error('[Consult] request failed:', e.message);
+    showToast("Couldn't send the request — please try again", 'error');
+    btnEl.disabled = false;
+    btnEl.innerHTML = originalText;
+  }
+}
+
+// ── MESSAGES INIT ──
+async function initMessages() {
+  // Reset chat poll
+  if (chatPollTimer) clearInterval(chatPollTimer);
+
+  const banner  = document.getElementById('chat-status-banner');
+  const chatBox = document.getElementById('chat-box');
+
+  // Wire the "Ask SheCare AI" companion once (COMPANION_UI.md §3).
+  if (window.SheCareCompanion && !companionInitDone && !currentUser.isDemo) {
+    companionInitDone = true;
+    window.SheCareCompanion.init();
+  }
+
+  if (currentUser.isDemo) {
+    // Chat is consultation-only, and demo users have no consultation.
+    banner.style.display = 'block';
+    banner.style.background = '#fff7ed';
+    banner.style.color = '#92400e';
+    banner.innerHTML = '💬 Chat unlocks once a doctor accepts your consultation.';
+    chatBox.innerHTML = `
+      <div style="text-align:center;padding:40px 24px;">
+        <p style="font-size:32px;margin-bottom:8px;">💬</p>
+        <p style="color:var(--text-light);font-size:14px;">Chat is available once a doctor accepts your consultation.</p>
+      </div>`;
+    return;
+  }
+
+  // Fetch active consultation from Supabase
+  try {
+    const consultation = await getPatientConsultation(currentUser.id);
+
+    if (!consultation) {
+      banner.style.display = 'block';
+      banner.style.background = '#fff7ed';
+      banner.style.color = '#92400e';
+      banner.innerHTML = '⏳ No active consultation yet. Go to <strong>Doctors</strong> tab to request one.';
+      chatBox.innerHTML = `
+        <div style="text-align:center;padding:40px 24px;">
+          <p style="font-size:32px;margin-bottom:8px;">💬</p>
+          <p style="color:var(--text-light);font-size:14px;">Request a consultation with a doctor first</p>
+          <button class="btn-pink" style="margin-top:16px;padding:10px 20px;font-size:13px;" onclick="switchTab('doctors')">
+            👩‍⚕️ Find a Doctor
+          </button>
+        </div>`;
+      return;
+    }
+
+    if (consultation.status === 'pending') {
+      banner.style.display = 'block';
+      banner.style.background = '#fff7ed';
+      banner.style.color = '#92400e';
+      const docName = consultation.doctors?.name || 'your doctor';
+      banner.innerHTML = `⏳ Waiting for <strong>${docName}</strong> to accept your request.`;
+      chatBox.innerHTML = '<div style="text-align:center;padding:32px 0;"><p style="color:var(--text-light);font-size:14px;">Chat will unlock once accepted.</p></div>';
+      return;
+    }
+
+    if (window.SheCareCompanion && !companionInitDone) {
+      companionInitDone = true;
+      window.SheCareCompanion.init();
+    }
+
+    if (consultation.status === 'accepted') {
+      activeConsultId = consultation.id;
+      const docName   = consultation.doctors?.name || 'Doctor';
+      banner.style.display = 'block';
+      banner.style.background = '#dcfce7';
+      banner.style.color = '#166534';
+      banner.innerHTML = `✅ Connected with <strong>${docName}</strong>`;
+      document.getElementById('chat-connection-status').style.display = 'flex';
+
+      await loadMessages();
+      startRealtimeChat(consultation.id);
+    }
+  } catch(e) {
+    console.error('[Messages]', e.message);
+    banner.style.display = 'block';
+    banner.style.background = '#fee2e2';
+    banner.style.color = '#991b1b';
+    banner.innerHTML = '❌ Could not load your consultation. Please try again.';
+  }
+}
+
+// ── REALTIME CHAT SUBSCRIPTION ──
+function startRealtimeChat(consultationId) {
+  if (activeChannel) activeChannel.unsubscribe();
+
+  activeChannel = subscribeToMessages(consultationId, (newMsg) => {
+    appendPatientMessage(newMsg);
+  });
+
+  // Fallback polling every 3 seconds
+  chatPollTimer = setInterval(async () => {
+    const msgs = await getMessages(consultationId);
+    const chatBox = document.getElementById('chat-box');
+    if (msgs.length > chatBox.children.length) {
+      chatBox.innerHTML = '';
+      msgs.forEach(m => appendPatientMessage(m));
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+  }, 3000);
+}
+
+// ── LOAD MESSAGES ──
+async function loadMessages() {
+  const chatBox = document.getElementById('chat-box');
+  chatBox.innerHTML = '<div style="text-align:center;padding:20px 0;"><span class="spinner" style="border-color:rgba(201,75,106,0.3);border-top-color:var(--pink-600);width:16px;height:16px;"></span></div>';
+
+  try {
+    let msgs = [];
+
+    // Chat is consultation-only (fix: the old user1/user2 + receiver_id
+    // path was removed — it does not match the messages table).
+    if (activeConsultId && !currentUser.isDemo) {
+      msgs = await getMessages(activeConsultId);
+    } else {
+      chatBox.innerHTML = '<p style="color:var(--text-light);font-size:13px;text-align:center;">No active consultation — request one from the Doctors tab first.</p>';
+      return;
+    }
+
+    if (!msgs.length) {
+      chatBox.innerHTML = `
+        <div style="text-align:center;padding:24px 0;">
+          <p style="font-size:24px;margin-bottom:6px;">💬</p>
+          <p style="color:var(--text-light);font-size:13px;">Say hello to start the conversation!</p>
+        </div>`;
+      return;
+    }
+
+    chatBox.innerHTML = '';
+    msgs.forEach(m => appendPatientMessage(m));
+    chatBox.scrollTop = chatBox.scrollHeight;
+  } catch(e) {
+    chatBox.innerHTML = `<p style="color:#dc2626;font-size:13px;text-align:center;">Error: ${e.message}</p>`;
+  }
+}
+
+// ── APPEND MESSAGE (patient view) ──
+// Patient messages → RIGHT (pink), Doctor messages → LEFT (purple)
+function appendPatientMessage(m) {
+  const chatBox  = document.getElementById('chat-box');
+  const isMe     = m.sender_id === currentUser.id; // patient is me
+  const time     = new Date(m.created_at).toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit' });
+  const div      = document.createElement('div');
+  div.style.cssText = `display:flex;flex-direction:column;align-items:${isMe ? 'flex-end' : 'flex-start'};margin-bottom:4px;`;
+  div.innerHTML = `
+    <div class="${isMe ? 'msg-pink' : 'msg-purple'}">${m.content}</div>
+    <div class="msg-time">${time}</div>
+  `;
+  chatBox.appendChild(div);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+// ── SEND MESSAGE ──
+async function handleSendMessage() {
+  const content = document.getElementById('msg-input').value.trim();
+  if (!content) { showToast('Message cannot be empty', 'error'); return; }
+
+  const btn    = document.getElementById('btn-send-message');
+  const ogNode = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner" style="width:14px;height:14px;border-width:2px;margin-right:0;"></span>';
+
+  try {
+    // Chat is consultation-only. Messages go through the Flask backend
+    // with the session token (the backend verifies the sender is a
+    // participant of an accepted consultation) — never insert into
+    // `messages` directly from the browser: the anon-key insert fails
+    // the participant RLS policy exactly like the old Consult flow did.
+    if (activeConsultId && !currentUser.isDemo) {
+      const res = await fetch(`${API_BASE}/messages/send`, {
+        method: 'POST',
+        headers: await authHeaders(),
+        body: JSON.stringify({ consultation_id: activeConsultId, sender_id: currentUser.id, content })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.error || `Server error: ${res.status}`);
+      // Optimistically render my message immediately
+      appendPatientMessage({ sender_id: currentUser.id, content, created_at: new Date().toISOString() });
+    } else {
+      showToast('Chat needs an accepted consultation first', 'error');
+      return;
+    }
+    document.getElementById('msg-input').value = '';
+  } catch(e) {
+    console.error('[Chat] send failed:', e.message);
+    showToast("Couldn't send the message — please try again", 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = ogNode;
+  }
+}
+
+// ── LOGOUT ──
+async function logout() {
+  const sb = getSupabase();
+  if (sb) {
+    try { await sb.auth.signOut(); } catch(e) {}
+  }
+  if (activeChannel) activeChannel.unsubscribe();
+  if (chatPollTimer) clearInterval(chatPollTimer);
+  localStorage.removeItem('shecare_user');
+  window.location.href = 'login.html';
+}
+
+// ── TOAST ──
+function showToast(msg, type) {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type || 'info'}`;
+  toast.textContent = msg;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateY(-10px)';
+    toast.style.transition = 'all 0.3s ease';
+    setTimeout(() => toast.remove(), 300);
+  }, 3200);
+}
+</script>
+<!-- Botpress "SheCare AI" floating chat widget -->
+<link rel="stylesheet" href="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.css" />
+<script src="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.js"></script>
+<script>
+  fetch("https://vdk-viber-runtime-prod.bot.botpress.host/edge/bots/c25216d6-4ff2-45d6-a1fa-fad7ed60b00e/config")
+    .then((res) => res.json())
+    .then(({ webchat }) =>
+      VdkEdgeWebchat.mount({ ...webchat, mode: "bubble", baseUrl: "https://vdk-viber-runtime-prod.bot.botpress.host", botId: "c25216d6-4ff2-45d6-a1fa-fad7ed60b00e" })
+    )
+</script>
+</body>
+</html>

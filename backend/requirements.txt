@@ -1,0 +1,16 @@
+# SheCare AI — backend dependencies
+# AI / Gemini integration is env-gated: google-generativeai is imported
+# lazily by services/llm_service.py only when GEMINI_API_KEY is set.
+# Without a key the companion runs fully rule-based.
+flask>=3.0
+flask-cors>=4.0
+python-dotenv>=1.0
+joblib>=1.3
+numpy>=1.26
+fpdf2>=2.7
+requests>=2.31
+scikit-learn>=1.3
+# Companion auth: RS256 JWT verification against the Supabase JWKS.
+PyJWT[crypto]>=2.8
+# Companion LLM (optional import; only used when GEMINI_API_KEY is set).
+google-generativeai>=0.8

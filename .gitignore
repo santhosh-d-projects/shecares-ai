@@ -1,0 +1,15 @@
+# Secrets — never commit
+backend/.env
+
+# Python
+backend/__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Node / Playwright
+node_modules/
+test-results/
+playwright-report/
+playwright/.cache/

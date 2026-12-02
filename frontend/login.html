@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SheCare AI – Login</title>
+  <meta name="description" content="SheCare AI – Sign in or create an account to access your AI-powered reproductive health assistant." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <script src="config.js?v=20261124c"></script>
+  <script src="supabaseClient.js?v=20261124c"></script>
+  <script src="db.js?v=20261124c"></script>
+  <style>
+    .auth-tab { padding:8px 20px; border-radius:50px; font-size:14px; font-weight:500; cursor:pointer; border:none; background:transparent; color:var(--text-mid); transition:all 0.2s; }
+    .auth-tab.active { background:var(--pink-600); color:white; box-shadow:0 2px 10px rgba(201,75,106,0.3); }
+    .auth-panel { display:none; }
+    .auth-panel.active { display:block; animation:fadeInUp 0.3s ease; }
+    .input-group { position:relative; margin-bottom:14px; }
+    .input-group .input-icon { position:absolute; left:14px; top:50%; transform:translateY(-50%); font-size:16px; pointer-events:none; }
+    .input-group input { padding-left:42px; }
+    .spinner-sm { width:16px; height:16px; border:2px solid rgba(255,255,255,0.4); border-top-color:white; border-radius:50%; animation:spin 0.7s linear infinite; display:inline-block; vertical-align:middle; margin-right:6px; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+
+    /* Role selector */
+    .role-selector { display:flex; gap:8px; margin-bottom:14px; }
+    .role-btn {
+      flex:1; padding:10px 8px; border-radius:12px; font-size:13px; font-weight:600;
+      cursor:pointer; border:2px solid var(--border); background:white;
+      color:var(--text-mid); transition:all 0.2s; text-align:center;
+    }
+    .role-btn.active {
+      border-color:var(--pink-600); background:linear-gradient(135deg,#fff0f3,#ffe4ed);
+      color:var(--pink-600); box-shadow:0 2px 10px rgba(201,75,106,0.2);
+    }
+    .role-btn:hover:not(.active) { border-color:var(--pink-400); color:var(--pink-600); }
+  </style>
+</head>
+<body>
+
+<!-- ======================================== -->
+<!-- LOGIN / AUTH PAGE                        -->
+<!-- ======================================== -->
+<div class="login-bg" id="login-page">
+
+  <!-- Decorative blobs -->
+  <div style="position:absolute;top:5%;left:8%;width:120px;height:120px;border-radius:50%;background:rgba(255,180,200,0.25);filter:blur(30px);pointer-events:none;"></div>
+  <div style="position:absolute;bottom:12%;right:10%;width:180px;height:180px;border-radius:50%;background:rgba(255,160,185,0.2);filter:blur(40px);pointer-events:none;"></div>
+
+  <!-- Logo & Branding -->
+  <div class="flex flex-col items-center mb-6 fade-in-up" style="animation-delay:0s;">
+    <div style="width:80px;height:80px;background:linear-gradient(135deg,#f4778a,#c94b6a);border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 30px rgba(201,75,106,0.35);margin-bottom:12px;">
+      <svg width="44" height="44" viewBox="0 0 48 48" fill="none">
+        <path d="M24 4C20 4 16 6 14 10C12 14 12 18 14 22C16 14 20 10 24 8C28 10 32 14 34 22C36 18 36 14 34 10C32 6 28 4 24 4Z" fill="white" opacity="0.9"/>
+        <path d="M24 8C20 12 14 20 14 28C14 36 18 42 24 44C30 42 34 36 34 28C34 20 28 12 24 8Z" fill="white" opacity="0.75"/>
+        <ellipse cx="24" cy="28" rx="5" ry="6" fill="rgba(201,75,106,0.4)"/>
+      </svg>
+    </div>
+    <h1 class="serif text-3xl font-bold text-gradient" style="letter-spacing:-0.5px;">SheCare AI</h1>
+    <p style="font-size:11px;letter-spacing:3px;color:var(--text-mid);text-transform:uppercase;margin-top:4px;font-weight:500;">Your Health. Our Priority.</p>
+  </div>
+
+  <!-- Hero Text -->
+  <div class="text-center mb-6 fade-in-up" style="animation-delay:0.1s;max-width:380px;">
+    <h2 class="serif text-xl md:text-2xl font-bold" style="color:var(--text-dark);line-height:1.35;">Take Care Today,<br/>For a Healthier Tomorrow</h2>
+  </div>
+
+  <!-- Auth Card -->
+  <div class="login-card fade-in-up" style="animation-delay:0.2s;">
+
+    <!-- Tab switcher: Sign Up / Log In -->
+    <div style="display:flex;gap:6px;margin-bottom:20px;background:#fff5f7;padding:4px;border-radius:50px;">
+      <button class="auth-tab active" id="tab-signup" onclick="switchAuthTab('signup')">Create Account</button>
+      <button class="auth-tab" id="tab-login"  onclick="switchAuthTab('login')">Log In</button>
+    </div>
+
+    <!-- ── SIGN UP PANEL ── -->
+    <div id="panel-signup" class="auth-panel active">
+      <!-- Role selector -->
+      <div style="margin-bottom:14px;">
+        <label class="form-label" style="margin-bottom:8px;display:block;">I am a</label>
+        <div class="role-selector">
+          <button type="button" id="role-patient" class="role-btn active" onclick="selectRole('patient')" aria-label="Sign up as patient">
+            🌸 Patient
+          </button>
+          <button type="button" id="role-doctor" class="role-btn" onclick="selectRole('doctor')" aria-label="Sign up as doctor">
+            🩺 Doctor
+          </button>
+        </div>
+      </div>
+
+      <div class="input-group">
+        <span class="input-icon">👤</span>
+        <input type="text" id="signup-name" class="form-input" placeholder="Your full name" autocomplete="name" />
+      </div>
+      <div class="input-group">
+        <span class="input-icon">📧</span>
+        <input type="email" id="signup-email" class="form-input" placeholder="Email address" autocomplete="email" />
+      </div>
+      <div class="input-group">
+        <span class="input-icon">🔒</span>
+        <input type="password" id="signup-password" class="form-input" placeholder="Password (min 6 chars)" autocomplete="new-password" />
+      </div>
+      <div class="input-group">
+        <span class="input-icon">📅</span>
+        <input type="number" id="signup-age" class="form-input" placeholder="Your age" min="10" max="65" />
+      </div>
+      <button id="btn-signup" class="btn-pink w-full" style="justify-content:center;font-size:15px;padding:13px;" onclick="handleSignup()">
+        <span id="btn-signup-txt">🌸 Create My Account</span>
+      </button>
+    </div>
+
+    <!-- ── LOGIN PANEL ── -->
+    <div id="panel-login" class="auth-panel">
+      <div class="input-group">
+        <span class="input-icon">📧</span>
+        <input type="email" id="login-email" class="form-input" placeholder="Email address" autocomplete="email" />
+      </div>
+      <div class="input-group">
+        <span class="input-icon">🔒</span>
+        <input type="password" id="login-password" class="form-input" placeholder="Password" autocomplete="current-password" />
+      </div>
+      <button id="btn-login" class="btn-pink w-full" style="justify-content:center;font-size:15px;padding:13px;" onclick="handleLogin()">
+        <span id="btn-login-txt">🔑 Log In</span>
+      </button>
+    </div>
+
+    <!-- Divider -->
+    <div class="divider">or</div>
+
+    <!-- Google OAuth -->
+    <button id="btn-google" class="btn-google" onclick="loginWithGoogle()">
+      <svg width="20" height="20" viewBox="0 0 24 24">
+        <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
+        <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+        <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+        <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+      </svg>
+      Continue with Google
+    </button>
+
+    <!-- Demo access (kept discreet for client demos) -->
+    <div style="text-align:center;margin-top:16px;">
+      <button id="demo-toggle" class="demo-toggle" onclick="toggleDemoOptions()">Try the demo ↓</button>
+      <div id="demo-options" style="display:none;margin-top:10px;gap:8px;justify-content:center;">
+        <button onclick="demoPatientLogin()" id="btn-demo-patient"
+          style="background:linear-gradient(135deg,#fff0f3,#ffe4ed);border:1.5px solid var(--pink-400);border-radius:50px;cursor:pointer;font-size:12px;color:var(--pink-600);padding:6px 14px;font-weight:600;transition:all 0.2s;">
+          🌸 Demo Patient
+        </button>
+        <button onclick="demoDoctorLogin()" id="btn-demo-doctor"
+          style="background:linear-gradient(135deg,#f5f3ff,#ede9fe);border:1.5px solid #a78bfa;border-radius:50px;cursor:pointer;font-size:12px;color:#7c3aed;padding:6px 14px;font-weight:600;transition:all 0.2s;">
+          🩺 Demo Doctor
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Disclaimer -->
+  <footer style="margin-top:20px;text-align:center;color:var(--text-mid);font-size:12px;opacity:0.8;">
+    Risk assessment only — not a medical diagnosis.
+  </footer>
+</div>
+
+<!-- Toast -->
+<div id="toast-container" class="toast-container"></div>
+
+<script>
+// ── State ──
+let selectedRole = 'patient';
+
+// ── Role selector ──
+function selectRole(role) {
+  selectedRole = role;
+  document.getElementById('role-patient').classList.toggle('active', role === 'patient');
+  document.getElementById('role-doctor').classList.toggle('active', role === 'doctor');
+}
+
+// ── Tab switching ──
+function switchAuthTab(tab) {
+  ['signup','login'].forEach(t => {
+    document.getElementById('panel-' + t).classList.remove('active');
+    document.getElementById('tab-' + t).classList.remove('active');
+  });
+  document.getElementById('panel-' + tab).classList.add('active');
+  document.getElementById('tab-' + tab).classList.add('active');
+}
+
+// ── Loading state helpers ──
+function setLoading(btnId, txtId, loading, originalText) {
+  const btn = document.getElementById(btnId);
+  const txt = document.getElementById(txtId);
+  btn.disabled = loading;
+  txt.innerHTML = loading
+    ? '<span class="spinner-sm"></span> Please wait…'
+    : originalText;
+}
+
+// ── Check existing session on load ──
+window.addEventListener('DOMContentLoaded', async () => {
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) {
+        // OAuth return: apply the role chosen before the Google redirect.
+        try {
+          const pendingRole = localStorage.getItem('shecare_oauth_role');
+          if (pendingRole === 'doctor' || pendingRole === 'patient') {
+            await upsertUser(session.user, pendingRole);
+            localStorage.removeItem('shecare_oauth_role');
+          }
+        } catch (e) { console.warn('OAuth role apply:', e.message); }
+        await redirectByRole(session.user);
+        return;
+      }
+    } catch(e) { console.warn('Session check:', e.message); }
+  }
+
+  // Also check localStorage fallback (demo mode)
+  const saved = localStorage.getItem('shecare_user');
+  if (saved) {
+    try {
+      const u = JSON.parse(saved);
+      if (u.role === 'doctor') window.location.href = 'doctor_dashboard.html';
+      else                     window.location.href = 'patient_dashboard.html';
+    } catch(e) { localStorage.removeItem('shecare_user'); }
+  }
+
+  document.getElementById('signup-name').focus();
+});
+
+// ── Redirect by role (CRITICAL FIX) ──
+async function redirectByRole(authUser) {
+  const sb = getSupabase();
+  if (sb) {
+    try {
+      const { data } = await sb.from('users').select('role').eq('id', authUser.id).single();
+      if (data?.role === 'doctor') {
+        window.location.href = 'doctor_dashboard.html';
+        return;
+      }
+    } catch(e) { console.warn('Role fetch error:', e.message); }
+  }
+  // Default patient redirect
+  window.location.href = 'patient_dashboard.html';
+}
+
+// ── SIGN UP ──
+async function handleSignup() {
+  const name     = document.getElementById('signup-name').value.trim();
+  const email    = document.getElementById('signup-email').value.trim();
+  const password = document.getElementById('signup-password').value;
+  const age      = parseInt(document.getElementById('signup-age').value);
+
+  if (!name)                         { showToast('Please enter your name', 'error'); return; }
+  if (!email || !email.includes('@')){ showToast('Please enter a valid email', 'error'); return; }
+  if (!password || password.length < 6){ showToast('Password must be at least 6 characters', 'error'); return; }
+  if (!age || age < 10 || age > 65)  { showToast('Please enter a valid age (10–65)', 'error'); return; }
+
+  const sb = getSupabase();
+  if (!sb) {
+    demoFallback(name, email, age, selectedRole);
+    return;
+  }
+
+  setLoading('btn-signup', 'btn-signup-txt', true);
+  try {
+    const { data, error } = await sb.auth.signUp({
+      email, password,
+      options: {
+        data: { full_name: name, age, role: selectedRole }
+      }
+    });
+
+    if (error) throw error;
+
+    if (data.user && !data.session) {
+      // Email confirmation required
+      showToast('✅ Account created! Check your email to confirm.', 'success');
+    } else if (data.session) {
+      // Auto-confirmed — upsert user profile and redirect
+      await upsertUser(data.user, selectedRole);
+      showToast(selectedRole === 'doctor' ? '🩺 Welcome Dr. ' + name + '!' : '🌸 Welcome to SheCare AI!', 'success');
+      setTimeout(() => {
+        window.location.href = selectedRole === 'doctor' ? 'doctor_dashboard.html' : 'patient_dashboard.html';
+      }, 800);
+    }
+  } catch(e) {
+    showToast(e.message || 'Signup failed', 'error');
+  } finally {
+    setLoading('btn-signup', 'btn-signup-txt', false, '🌸 Create My Account');
+  }
+}
+
+// ── LOGIN ──
+async function handleLogin() {
+  const email    = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+
+  if (!email)    { showToast('Please enter your email', 'error'); return; }
+  if (!password) { showToast('Please enter your password', 'error'); return; }
+
+  const sb = getSupabase();
+  if (!sb) {
+    demoFallback('User', email, null, 'patient');
+    return;
+  }
+
+  setLoading('btn-login', 'btn-login-txt', true);
+  try {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+
+    showToast('✅ Logged in!', 'success');
+    await redirectByRole(data.user);
+  } catch(e) {
+    showToast(e.message || 'Login failed', 'error');
+  } finally {
+    setLoading('btn-login', 'btn-login-txt', false, '🔑 Log In');
+  }
+}
+
+// ── GOOGLE OAUTH ──
+async function loginWithGoogle() {
+  const sb = getSupabase();
+  if (!sb) { showToast('Google login requires Supabase config', 'info'); return; }
+
+  const cfg = window.SHECARE_CONFIG;
+  // Remember the role chosen on this page: Google OAuth carries no role
+  // metadata, and the old code always landed on the patient dashboard.
+  // On return, the session check below applies this role via upsertUser.
+  try { localStorage.setItem('shecare_oauth_role', selectedRole); } catch (e) {}
+  try {
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: cfg.redirectBase + '/patient_dashboard.html'
+      }
+    });
+    if (error) throw error;
+  } catch(e) {
+    showToast('Google OAuth error: ' + e.message, 'error');
+  }
+}
+
+// ── DEMO OPTIONS TOGGLE ──
+function toggleDemoOptions() {
+  const panel = document.getElementById('demo-options');
+  const toggle = document.getElementById('demo-toggle');
+  const open = panel.style.display !== 'flex';
+  panel.style.display = open ? 'flex' : 'none';
+  toggle.textContent = open ? 'Try the demo ↑' : 'Try the demo ↓';
+}
+
+// ── DEMO PATIENT LOGIN ──
+function demoPatientLogin() {
+  const user = {
+    id: 'demo-patient-' + Date.now(),
+    email: 'patient@shecare.demo',
+    name: 'Priya Demo',
+    age: 26,
+    role: 'patient',
+    isDemo: true
+  };
+  localStorage.setItem('shecare_user', JSON.stringify(user));
+  showToast('🌸 Loading Demo Patient…', 'success');
+  setTimeout(() => window.location.href = 'patient_dashboard.html', 700);
+}
+
+// ── DEMO DOCTOR LOGIN ──
+function demoDoctorLogin() {
+  const user = {
+    id: 'demo-doctor-' + Date.now(),
+    email: 'doctor@shecare.demo',
+    name: 'Dr. Priya Sharma',
+    role: 'doctor',
+    isDemo: true
+  };
+  localStorage.setItem('shecare_user', JSON.stringify(user));
+  showToast('🩺 Loading Demo Doctor…', 'success');
+  setTimeout(() => window.location.href = 'doctor_dashboard.html', 700);
+}
+
+// ── DEMO FALLBACK (no Supabase key) ──
+function demoFallback(name, email, age, role) {
+  const user = {
+    id: (role === 'doctor' ? 'demo-doc-' : 'demo-') + Date.now(),
+    email, name, age, role, isDemo: true
+  };
+  localStorage.setItem('shecare_user', JSON.stringify(user));
+  showToast('🌸 Welcome (Demo Mode)!', 'success');
+  setTimeout(() => {
+    window.location.href = role === 'doctor' ? 'doctor_dashboard.html' : 'patient_dashboard.html';
+  }, 700);
+}
+
+// Enter key support
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const activePanel = document.querySelector('.auth-panel.active');
+  if (!activePanel) return;
+  if (activePanel.id === 'panel-signup') handleSignup();
+  else handleLogin();
+});
+
+// ── TOAST ──
+function showToast(msg, type) {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type || 'info'}`;
+  toast.textContent = msg;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateY(-10px)';
+    toast.style.transition = 'all 0.3s ease';
+    setTimeout(() => toast.remove(), 300);
+  }, 3500);
+}
+</script>
+<!-- Botpress "SheCare AI" floating chat widget -->
+<link rel="stylesheet" href="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.css" />
+<script src="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.js"></script>
+<script>
+  fetch("https://vdk-viber-runtime-prod.bot.botpress.host/edge/bots/c25216d6-4ff2-45d6-a1fa-fad7ed60b00e/config")
+    .then((res) => res.json())
+    .then(({ webchat }) =>
+      VdkEdgeWebchat.mount({ ...webchat, mode: "bubble", baseUrl: "https://vdk-viber-runtime-prod.bot.botpress.host", botId: "c25216d6-4ff2-45d6-a1fa-fad7ed60b00e" })
+    )
+</script>
+</body>
+</html>

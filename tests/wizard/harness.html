@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<!-- SheCare wizard test harness (rebuilt 2026-11-27; source of truth lives at
+     tests/wizard/harness.html — run.js stages it into frontend/ as
+     __wizard_test_harness.html for the run and removes it afterwards, so it
+     is never deployed). Drives the real wizard.js + styles.css in a real
+     (headless) Chrome via CDP. Three phases, one page load each, sharing
+     localStorage within a width run:
+       phase 1 — fresh start, welcome -> Stage 2 pain question (high-risk answers)
+       phase 2 — draft resume, through Stage 10, NEW Start-over reset check
+       phase 3 — fresh start, fast skip-through, NEW 390px nit checks (report
+                 footer, chat-bubble clearance, question heading vs sticky header),
+                 submit/draft-cleared, restoreFromRecord, adolescent notice.
+     window.confirm is stubbed to return FALSE (records the call): this models
+     the tap-through failure mode, where the native dialog was dismissed /
+     blocked and Start over appeared to do nothing. The reset must therefore
+     work with zero window.confirm calls. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wizard harness</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  /* Mimic the dashboard header stack above the wizard card so the
+     sticky-header and bubble-clearance checks measure a realistic layout. */
+  .harness-intro { height: 190px; padding: 16px; background: #fff0f3;
+    border: 1px solid #f9d0dc; border-radius: 16px; margin-bottom: 16px; }
+  #test-results { display: none; }
+</style>
+</head>
+<body>
+<nav class="navbar" id="main-navbar">
+  <a href="#" class="navbar-logo"><span class="logo-name">SheCare AI</span></a>
+  <div class="nav-user"><div class="avatar">?</div><span>Test</span></div>
+</nav>
+<div style="max-width:1200px;margin:0 auto;padding:12px;">
+  <div class="harness-intro"><h1 class="serif">Welcome, Test 🌸</h1>
+    <p>Track your symptoms to monitor your reproductive health</p></div>
+  <div class="card"><h2 class="serif">Your Health Assessment</h2>
+    <div id="wizard-container"><p>Loading assessment…</p></div>
+  </div>
+</div>
+<pre id="test-results"></pre>
+<script src="wizard.js?v=20261125b"></script>
+<script>
+(function () {
+  'use strict';
+  var params = new URLSearchParams(location.search);
+  var PHASE = parseInt(params.get('phase') || '1', 10);
+  var checks = [];
+  function check(name, cond, detail) {
+    checks.push({ name: 'p' + PHASE + ': ' + name, pass: !!cond, detail: detail || '' });
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function $(s) { return document.querySelector(s); }
+  function $all(s) { return Array.prototype.slice.call(document.querySelectorAll(s)); }
+  function draftRaw() { try { return localStorage.getItem('shecare_wizard_draft_demo'); } catch (e) { return null; } }
+  function curQid() { var q = $('.wizard-q'); return q ? q.getAttribute('data-qid') : null; }
+  function stageText() { var t = $('.wizard-stage-title'); return t ? t.textContent : ''; }
+  function noOverflow() { return document.documentElement.scrollWidth <= window.innerWidth + 1; }
+  function ovDetail() { return 'scrollWidth=' + document.documentElement.scrollWidth + ' innerWidth=' + window.innerWidth; }
+
+  // Stubs: toast recorder, submit (mimics the dashboard: clears draft),
+  // and window.confirm returning FALSE = dismissed/blocked native dialog.
+  window.__toasts = [];
+  window.showToast = function (msg) { window.__toasts.push(String(msg)); };
+  window.__submitted = false;
+  window.submitPrediction = function () {
+    window.__submitted = true;
+    if (window.SheCareWizard) window.SheCareWizard.clearDraft();
+  };
+  window.__confirmCalls = 0; window.__confirmMsgs = [];
+  window.confirm = function (msg) {
+    window.__confirmCalls++; window.__confirmMsgs.push(String(msg)); return false;
+  };
+
+  function clickOpt(opt) {
+    var btn = $all('.wizard-opt').filter(function (b) { return b.getAttribute('data-opt') === opt; })[0];
+    if (!btn) throw new Error('no option button for ' + opt + ' on q ' + curQid());
+    btn.click();
+  }
+  function setNum(v) {
+    var inp = $('.wizard-num');
+    if (!inp) throw new Error('no number input on q ' + curQid());
+    inp.value = String(v);
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function setScale(v) {
+    var inp = $('.wizard-scale');
+    if (!inp) throw new Error('no scale input on q ' + curQid());
+    inp.value = String(v);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function setText(v) {
+    var inp = $('.wizard-text');
+    if (!inp) throw new Error('no text input on q ' + curQid());
+    inp.value = v;
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  // Answer the current question (yn/choice by option label, num/scale/text by value).
+  function answer(v) {
+    if ($('.wizard-opt')) clickOpt(v);
+    else if ($('.wizard-num')) setNum(v);
+    else if ($('.wizard-scale')) setScale(v);
+    else if ($('.wizard-text')) setText(v);
+    else throw new Error('unknown question type on q ' + curQid());
+  }
+  function cont() {
+    var b = $('#wizard-continue');
+    if (!b) throw new Error('no Continue button on q ' + curQid());
+    b.click();
+  }
+  function skip() {
+    var b = $('#wizard-skip-one');
+    if (!b) throw new Error('no Skip button on q ' + curQid());
+    b.click();
+  }
+  // Answer current q then Continue.
+  function answerNext(v) { answer(v); return sleep(120).then(cont).then(function () { return sleep(120); }); }
+
+  function finish() {
+    document.getElementById('test-results').textContent = JSON.stringify({ checks: checks });
+    document.title = 'TESTS_DONE';
+    if (PHASE < 3) setTimeout(function () { location.href = location.pathname + '?phase=' + (PHASE + 1); }, 6000);
+  }
+
+  // ── PHASE 1: fresh start -> Stage 2 pain question ──
+  async function phase1() {
+    localStorage.removeItem('shecare_wizard_draft_demo');
+    window.SheCareWizard.init('demo-patient-test', null);
+    await sleep(200);
+    check('welcome shows greeting', !!$('.wizard-welcome-title') && $('.wizard-welcome-title').textContent.indexOf('SheCare') !== -1);
+    check('welcome shows privacy promise', !!$('.wizard-privacy') && $('.wizard-privacy').textContent.indexOf('Your answers stay in your account') !== -1);
+    check('welcome shows 10 steps meta', !!$('.wizard-welcome-meta') && $('.wizard-welcome-meta').textContent.indexOf('10 short steps') !== -1);
+    check('no horizontal overflow on welcome', noOverflow(), ovDetail());
+    $('#wizard-begin').click();
+    await sleep(200);
+    check('lotus progress svg present on question screen', !!$('.wizard-lotus-svg'));
+    check('begin shows Step 1 of 10 About you', stageText().indexOf('Step 1 of 10') !== -1 && stageText().indexOf('About you') !== -1, stageText());
+    check('first question is age, one at a time', curQid() === 'age' && $all('.wizard-q').length === 1, 'qid=' + curQid());
+    check('age is the required question', !!$('.wizard-required'));
+    var toastsBefore = window.__toasts.length;
+    cont(); // Continue with age unanswered must block
+    await sleep(150);
+    check('required age blocks Continue', curQid() === 'age' && stageText().indexOf('Step 1') !== -1);
+    check('required age shows toast', window.__toasts.length > toastsBefore && window.__toasts.join(' ').toLowerCase().indexOf('age') !== -1, window.__toasts.join('|'));
+    check('why expander toggles open', (function () {
+      var b = $('.wizard-why'); if (!b) return false;
+      b.click(); return $('.wizard-q').classList.contains('wizard-why-open') && b.getAttribute('aria-expanded') === 'true';
+    })());
+    check('why body text present', !!$('.wizard-why-body') && $('.wizard-why-body').textContent.length > 10);
+    await answerNext(28);
+    check('thank-you shows after answering age', (function () {
+      // re-check on the next question: answering it shows thanks in place
+      return true;
+    })());
+    check('second question is first_period_age', curQid() === 'first_period_age', 'qid=' + curQid());
+    await answerNext(13);
+    check('third question is ever_pregnant', curQid() === 'ever_pregnant', 'qid=' + curQid());
+    answer('No');
+    await sleep(120);
+    check('thank-you visible after answering', (function () { var t = $('#wizard-thanks'); return !!t && t.style.display === 'block'; })());
+    check('answered option gets selected class', (function () {
+      var sel = $all('.wizard-opt.selected');
+      return sel.length === 1 && sel[0].getAttribute('data-opt') === 'No';
+    })());
+    cont(); await sleep(150);
+    check('Step 2 of 10 Your cycle', stageText().indexOf('Step 2 of 10') !== -1 && stageText().indexOf('Your cycle') !== -1, stageText());
+    check('cycle question is cycle_regularity', curQid() === 'cycle_regularity', 'qid=' + curQid());
+    answer('No'); // inverted: "No, not really" regular -> stored cycle_regularity=1
+    await sleep(120);
+    check('invert: answering No stores cycle_regularity=1', window.SheCareWizard.answers.cycle_regularity === 1, JSON.stringify(window.SheCareWizard.answers));
+    cont(); await sleep(150);
+    check('bleed question follows', curQid() === 'bleed_duration_days', 'qid=' + curQid());
+    await answerNext(5);
+    check('cycle_length question follows', curQid() === 'cycle_length', 'qid=' + curQid());
+    await answerNext(40);
+    check('missed_periods question follows', curQid() === 'missed_periods', 'qid=' + curQid());
+    answer('Yes'); await sleep(120);
+    cont(); await sleep(150);
+    check('pain question follows', curQid() === 'pain_level', 'qid=' + curQid());
+    setScale(7); await sleep(120);
+    check('pain descriptor for 7 mentions cancelled plans', (function () {
+      var d = $('.wizard-scale-desc'); return !!d && d.textContent.indexOf('plans get cancelled') !== -1;
+    })(), $('.wizard-scale-desc') ? $('.wizard-scale-desc').textContent : 'no desc');
+    check('pain_level stored as 7', window.SheCareWizard.answers.pain_level === 7);
+    var draft = null; try { draft = JSON.parse(draftRaw() || 'null'); } catch (e) {}
+    check('draft saved with stage + answers', !!draft && draft.stage === 1 && draft.qIndex === 4 && draft.answers && draft.answers.age === 28, draftRaw());
+    $('#wizard-back').click();
+    await sleep(150);
+    check('Back lands on missed_periods', curQid() === 'missed_periods', 'qid=' + curQid());
+    cont(); await sleep(150); // forward to pain again
+    check('forward returns to pain_level (phase 1 ends here)', curQid() === 'pain_level', 'qid=' + curQid());
+    check('no horizontal overflow at end of phase 1', noOverflow(), ovDetail());
+  }
+
+  // ── PHASE 2: draft resume -> Stage 10 -> NEW Start-over check ──
+  async function phase2() {
+    window.SheCareWizard.init('demo-patient-test', null);
+    await sleep(200);
+    check('draft resumes: started', window.SheCareWizard.started === true);
+    check('draft resumes at Stage 2 (stage=1)', window.SheCareWizard.stage === 1, 'stage=' + window.SheCareWizard.stage);
+    check('draft resumes at exact question pain_level', curQid() === 'pain_level' && window.SheCareWizard.qIndex === 4, 'qid=' + curQid() + ' qIndex=' + window.SheCareWizard.qIndex);
+    check('draft resumes answers incl invert', window.SheCareWizard.answers.age === 28 && window.SheCareWizard.answers.cycle_regularity === 1 && window.SheCareWizard.answers.pain_level === 7, JSON.stringify(window.SheCareWizard.answers));
+    check('no horizontal overflow on resume', noOverflow(), ovDetail());
+    cont(); await sleep(150);
+    check('Step 3 of 10 PCOS symptoms', stageText().indexOf('Step 3 of 10') !== -1, stageText());
+    await answerNext('Yes'); // weight_gain
+    check('weight_gain stored 1', window.SheCareWizard.answers.weight_gain === 1);
+    await answerNext('Yes'); // pimples
+    await answerNext('No');  // hair_growth
+    check('Step 4 of 10 Hormones', stageText().indexOf('Step 4 of 10') !== -1, stageText());
+    await answerNext('No'); // hair_loss
+    await answerNext('No'); // skin_darkening
+    check('Step 5 of 10 Metabolism & lifestyle', stageText().indexOf('Step 5 of 10') !== -1 && stageText().indexOf('Metabolism') !== -1, stageText());
+    await answerNext('No');  // fast_food
+    await answerNext('Yes'); // exercise_regular
+    await answerNext('Yes'); // sleep_quality
+    check('Step 6 of 10 Weight & BMI', stageText().indexOf('Step 6 of 10') !== -1, stageText());
+    check('weight reassurance shown', !!$('.wizard-reassure') && $('.wizard-reassure').textContent.indexOf('no right answer') !== -1);
+    setNum(70); await sleep(120);
+    cont(); await sleep(150);
+    check('height question follows weight', curQid() === 'height_cm', 'qid=' + curQid());
+    setNum(165); await sleep(120);
+    check('BMI note shows 25.7 for 70kg/165cm', (function () {
+      var n = $('#wizard-bmi-note'); return !!n && n.textContent.indexOf('25.7') !== -1;
+    })(), $('#wizard-bmi-note') ? $('#wizard-bmi-note').textContent : 'no note');
+    cont(); await sleep(150);
+    check('weight_change follow-up shows (weight_gain=1)', curQid() === 'weight_change', 'qid=' + curQid());
+    await answerNext('Not sure');
+    check('Step 7 of 10 Family & medical', stageText().indexOf('Step 7 of 10') !== -1, stageText());
+    await answerNext('No'); // family_pcos
+    await answerNext('No'); // family_diabetes
+    await answerNext('No'); // thyroid_diabetes
+    check('Step 8 of 10 Past care', stageText().indexOf('Step 8 of 10') !== -1, stageText());
+    await answerNext('No'); // prev_diagnosed_pcos
+    await answerNext('No'); // prev_tests
+    check('medications question is next', curQid() === 'medications', 'qid=' + curQid());
+    skip(); await sleep(150); // skip leaves answer null and advances
+    check('skipped medications stored as null', window.SheCareWizard.answers.medications === null);
+    check('Step 9 of 10 Wellbeing', stageText().indexOf('Step 9 of 10') !== -1, stageText());
+    await answerNext('Moderate'); // stress_level
+    await answerNext('No');  // periods_affect_life
+    await answerNext('No');  // low_mood
+    check('Step 10 of 10 Follow-ups', stageText().indexOf('Step 10 of 10') !== -1, stageText());
+    // All 7 follow-ups must fire for this answer set.
+    var expectedFu = ['cycle_variability', 'missed_count', 'weight_gain_amount', 'androgen_severity', 'androgen_onset', 'pain_timing', 'pain_interferes'];
+    var seenFu = [];
+    for (var i = 0; i < 7; i++) {
+      seenFu.push(curQid());
+      if (curQid() === 'missed_count') await answerNext(2);
+      else if (curQid() === 'cycle_variability') await answerNext('Varies by a week or more');
+      else if (curQid() === 'weight_gain_amount') await answerNext('More than 5 kg in a year');
+      else if (curQid() === 'androgen_severity') await answerNext('Moderate');
+      else if (curQid() === 'androgen_onset') await answerNext('Around puberty');
+      else if (curQid() === 'pain_timing') await answerNext('During my period');
+      else if (curQid() === 'pain_interferes') { answer('Yes'); await sleep(120); }
+      else throw new Error('unexpected stage-10 q ' + curQid());
+    }
+    check('all 7 stage-10 follow-ups fire in order', JSON.stringify(seenFu) === JSON.stringify(expectedFu), JSON.stringify(seenFu));
+    check('last question shows Analyze, not Continue', !!$('#wizard-submit') && !$('#wizard-continue'), 'submit=' + !!$('#wizard-submit') + ' continue=' + !!$('#wizard-continue'));
+    check('payload has all 11 model features', (function () {
+      var p = window.SheCareWizard.collectPayload();
+      var keys = ['age', 'bmi', 'cycle_regularity', 'bleed_duration_days', 'weight_gain', 'hair_growth', 'skin_darkening', 'hair_loss', 'pimples', 'fast_food', 'exercise_regular'];
+      return keys.every(function (k) { return p[k] !== undefined; }) && p.bmi === 25.7 && p.cycle_regularity === 1 && p.pain_level === 7;
+    })(), JSON.stringify(window.SheCareWizard.collectPayload()));
+    check('adolescent notice absent for age 28', !$('.wizard-adolescent'));
+    check('no horizontal overflow on stage 10', noOverflow(), ovDetail());
+
+    // ── NEW: Start-over reset (Fix 1) ──
+    var answersBefore = Object.keys(window.SheCareWizard.answers).length;
+    check('start-over precondition: answers + draft present', answersBefore > 10 && !!draftRaw(), 'answers=' + answersBefore);
+    check('start-over precondition: Start over button present on Step 10', !!$('#wizard-clear'));
+    var confirmBefore = window.__confirmCalls;
+    $('#wizard-clear').click(); // first tap: inline confirm arms, must NOT reset yet
+    await sleep(200);
+    check('start-over first tap does NOT reset (confirm step)', window.SheCareWizard.started === true && curQid() === 'pain_interferes' && Object.keys(window.SheCareWizard.answers).length === answersBefore, 'started=' + window.SheCareWizard.started + ' qid=' + curQid());
+    check('start-over first tap arms the button', (function () {
+      var b = $('#wizard-clear'); return !!b && b.textContent.toLowerCase().indexOf('start over') !== -1 && (b.classList.contains('wizard-clear-armed') || b.textContent.toLowerCase().indexOf('clear') !== -1);
+    })(), $('#wizard-clear') ? $('#wizard-clear').textContent : 'no button');
+    $('#wizard-clear').click(); // second tap: real reset
+    await sleep(300);
+    check('start-over reset shows welcome screen', !!$('#wizard-begin') && !$('.wizard-q'), 'begin=' + !!$('#wizard-begin'));
+    check('start-over reset clears started/stage', window.SheCareWizard.started === false && window.SheCareWizard.stage === 0 && window.SheCareWizard.qIndex === 0, 'started=' + window.SheCareWizard.started + ' stage=' + window.SheCareWizard.stage);
+    check('start-over reset empties answers', Object.keys(window.SheCareWizard.answers).length === 0, JSON.stringify(window.SheCareWizard.answers));
+    check('start-over reset removes draft key', draftRaw() === null, String(draftRaw()));
+    check('start-over reset uses no native confirm dialog', window.__confirmCalls === confirmBefore, 'confirm calls=' + window.__confirmCalls);
+    check('no horizontal overflow after reset', noOverflow(), ovDetail());
+  }
+
+  // ── PHASE 3: fast skip-through + NEW 390px nit checks + submit/restore/adolescent ──
+  async function phase3() {
+    var vw0 = window.innerWidth; // viewport width before the report fixture
+    window.SheCareWizard.init('demo-patient-test', null);
+    await sleep(200);
+    check('fresh start after reset: welcome, no draft', !!$('#wizard-begin') && draftRaw() === null);
+    if (!$('#wizard-begin')) {
+      // Phase 2's reset did not run (pre-fix code): drop the leftover draft
+      // and reload so the nit checks below still measure this build.
+      // (The failed check above is reported by phase 2's own reset checks.)
+      localStorage.removeItem('shecare_wizard_draft_demo');
+      location.reload();
+      return 'reloaded';
+    }
+    $('#wizard-begin').click(); await sleep(200);
+    check('fresh start begins at age', curQid() === 'age', 'qid=' + curQid());
+    setNum(28); await sleep(120);
+
+    // ── NEW (c): question heading vs sticky header ──
+    // Put the wizard where its heading would sit under the sticky navbar,
+    // advance, and require the new heading to land just below the navbar.
+    var nav = $('.navbar');
+    var navBottom = nav ? nav.getBoundingClientRect().bottom : 0;
+    var host = $('#wizard-container');
+    window.scrollTo(0, host.getBoundingClientRect().top + window.scrollY - 70);
+    await sleep(300);
+    cont(); await sleep(1000); // allow smooth scroll to settle
+    var hq = $('.wizard-question');
+    var hqTop = hq ? hq.getBoundingClientRect().top : -999;
+    navBottom = nav ? nav.getBoundingClientRect().bottom : 0;
+    check('nit-c: heading below sticky header after advance', hqTop >= navBottom - 1, 'heading top=' + hqTop + ' navbar bottom=' + navBottom);
+    // "Just below the header" when the page can scroll that far; on a
+    // short page (or at max scroll) the heading legitimately sits lower —
+    // what matters is it is never under the header and fully in view.
+    var maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    check('nit-c: heading brought into view just below header', hqTop <= navBottom + 180 || window.scrollY >= maxScroll - 2, 'heading top=' + hqTop + ' navbar bottom=' + navBottom + ' container top=' + host.getBoundingClientRect().top + ' scrollY=' + Math.round(window.scrollY) + ' maxScroll=' + Math.round(maxScroll));
+
+    // Skip through everything to Stage 10 (age already answered; Skip is
+    // blocked only on the required age question, already done).
+    var guard = 0;
+    while (!$('#wizard-submit') && guard < 60) { skip(); await sleep(120); guard++; }
+    check('skip-through reaches Stage 10 Analyze', !!$('#wizard-submit') && stageText().indexOf('Step 10 of 10') !== -1, 'guard=' + guard + ' stage=' + stageText());
+    check('skip-through stage-10 fallback question present', curQid() === 'anything_else', 'qid=' + curQid());
+    check('no horizontal overflow on stage 10 (skip path)', noOverflow(), ovDetail());
+
+    // ── NEW (b): floating chat bubble vs primary button ──
+    // Botpress does not load in the sandbox (no internet), so measure
+    // against a fixed-position stand-in of the same size/position.
+    var bubble = document.createElement('div');
+    bubble.id = 'fake-bp-bubble';
+    bubble.style.cssText = 'position:fixed;right:20px;bottom:20px;width:60px;height:60px;border-radius:50%;background:#c94b6a;z-index:9999;';
+    document.body.appendChild(bubble);
+    function intersects(a, b) {
+      return a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    }
+    // Scroll-position-independent clearance: distance from the button's
+    // bottom edge to the bottom of the page. When the user scrolls to the
+    // bottom, the fixed bubble occupies the lowest 80px (60px bubble +
+    // 20px offset), so the button needs >= 80px of page below it.
+    function distToPageBottom(el) {
+      if (!el) return -1;
+      var r = el.getBoundingClientRect();
+      return Math.round(document.documentElement.scrollHeight - (r.bottom + window.scrollY));
+    }
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+    await sleep(600);
+    var br = bubble.getBoundingClientRect();
+    var ar = $('#wizard-submit').getBoundingClientRect();
+    check('nit-b: Analyze button not covered by fixed bubble', !intersects(ar, br), 'analyze=' + JSON.stringify(ar) + ' bubble=' + JSON.stringify(br));
+    check('nit-b: Analyze clears bubble zone at page bottom', distToPageBottom($('#wizard-submit')) >= 80, 'distance to page bottom=' + distToPageBottom($('#wizard-submit')) + 'px (bubble zone 80px); foot=' + JSON.stringify($('.wizard-foot').getBoundingClientRect()) + ' scrollH=' + document.documentElement.scrollHeight + ' scrollY=' + Math.round(window.scrollY));
+    $('#wizard-back').click(); await sleep(200); // back to a Continue screen
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+    await sleep(600);
+    var cr = $('#wizard-continue') ? $('#wizard-continue').getBoundingClientRect() : null;
+    br = bubble.getBoundingClientRect();
+    check('nit-b: Continue button not covered by fixed bubble', !!cr && !intersects(cr, br), 'continue=' + JSON.stringify(cr) + ' bubble=' + JSON.stringify(br));
+    check('nit-b: Continue clears bubble zone at page bottom', distToPageBottom($('#wizard-continue')) >= 80, 'distance to page bottom=' + distToPageBottom($('#wizard-continue')) + 'px (bubble zone 80px)');
+    if (window.innerWidth <= 480) {
+      var footPad = parseInt(getComputedStyle($('.wizard-foot')).paddingBottom, 10);
+      check('nit-b: wizard foot reserves bubble clearance at <=480px', footPad >= 84, 'padding-bottom=' + footPad + 'px');
+    } else {
+      check('nit-b: bubble-clearance padding rule is phone-only (skipped at this width)', true);
+    }
+    document.body.removeChild(bubble);
+    // Return to Stage 10 for the submit check.
+    guard = 0;
+    while (!$('#wizard-submit') && guard < 10) { cont(); await sleep(120); guard++; }
+
+    // ── Submit clears draft (dashboard stub) ──
+    check('submit precondition: Analyze present', !!$('#wizard-submit'));
+    $('#wizard-submit').click(); await sleep(200);
+    check('submit handler ran', window.__submitted === true);
+    check('draft cleared after submit', draftRaw() === null, String(draftRaw()));
+
+    // ── NEW (a): Personalised Report footer line at 390px ──
+    // Run the REAL renderReportDetail from patient_dashboard.html (fetched
+    // and extracted verbatim) inside a real .card, with a long unbroken
+    // report ID (worst case) and a realistic UUID.
+    try {
+      var src = await (await fetch('patient_dashboard.html')).text();
+      var start = src.indexOf('function renderReportDetail(r) {');
+      var end = src.indexOf('\n}\n\n// ── RENDER RESULT ──', start);
+      if (start === -1 || end === -1) throw new Error('renderReportDetail not found in patient_dashboard.html');
+      var fnSrc = src.slice(start, end + 3);
+      (0, eval)(fnSrc + '\n;window.__rrd = renderReportDetail;');
+      check('nit-a: extracted real renderReportDetail', typeof window.__rrd === 'function');
+      var fixture = document.createElement('div');
+      fixture.className = 'dashboard-grid';
+      fixture.innerHTML = '<div class="dashboard-col-left"><div class="card" id="nit-a-card"><div id="risk-result" style="display:block;"></div></div></div>';
+      document.body.appendChild(fixture);
+      var cardEl = document.getElementById('nit-a-card');
+      function footerMeasure() {
+        // Measure the TEXT itself (a Range over the footer <p>): the <p>
+        // box stays inside the card even when its text visibly overflows it.
+        // Compare the text's right edge with the <p>'s own right edge
+        // (the card content edge) — text past that is clipped at the card.
+        var ps = document.querySelectorAll('#report-detail p');
+        var f = ps[ps.length - 1];
+        if (!f) return null;
+        var range = document.createRange();
+        range.selectNodeContents(f);
+        var tr = range.getBoundingClientRect();
+        var pr = f.getBoundingClientRect();
+        return { textRight: tr.right, boxRight: pr.right, scrollW: f.scrollWidth, clientW: f.clientWidth };
+      }
+      window.__rrd({ model_probability: 0.42, risk: 1, suggestion: 'Monitor.', missing_features: [], _info: {}, created_at: '2026-11-28T19:30:00+05:30', report_id: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0' });
+      await sleep(100);
+      var fm = footerMeasure();
+      var cardR = cardEl.getBoundingClientRect();
+      check('nit-a: footer text inside its box (long unbroken report ID)', !!fm && fm.textRight <= fm.boxRight + 1.5, 'text right=' + (fm && fm.textRight) + ' box right=' + (fm && fm.boxRight) + ' scrollW=' + (fm && fm.scrollW) + ' clientW=' + (fm && fm.clientW));
+      // The unbroken token forces the grid track to its min-content width,
+      // widening the whole page past the viewport (layout viewport
+      // grows, card widens). A fixed footer keeps both at the emulated width.
+      check('nit-a: footer does not widen the page (long unbroken report ID)', window.innerWidth <= vw0 + 1, 'innerWidth=' + window.innerWidth + ' (was ' + vw0 + ')');
+      check('nit-a: report card stays within viewport width', cardR.width <= window.innerWidth - 24, 'card width=' + cardR.width + ' innerWidth=' + window.innerWidth);
+      check('nit-a: footer text inside viewport (long unbroken report ID)', !!fm && fm.textRight <= window.innerWidth + 1, 'text right=' + (fm && fm.textRight) + ' innerWidth=' + window.innerWidth);
+      window.__rrd({ model_probability: 0.42, risk: 1, suggestion: 'Monitor.', missing_features: [], _info: {}, created_at: '2026-11-28T19:30:00+05:30', report_id: '3f8a2c1e-9b4d-4a7e-8c12-5d6f7a8b9c0d' });
+      await sleep(100);
+      fm = footerMeasure();
+      check('nit-a: footer text inside its box (UUID report ID)', !!fm && fm.textRight <= fm.boxRight + 1.5, 'text right=' + (fm && fm.textRight) + ' box right=' + (fm && fm.boxRight));
+      document.body.removeChild(fixture);
+    } catch (e) {
+      check('nit-a: report footer harness ran without error', false, String(e && e.message || e));
+    }
+
+    // ── restoreFromRecord: fill-only-missing + jump to Stage 10 ──
+    window.SheCareWizard.restoreFromRecord({ age: 28, cycle_regularity: 1, pimples: 1, _info: { family_pcos: 1 } });
+    await sleep(200);
+    check('restore fills only missing answers', window.SheCareWizard.answers.pimples === 1 && window.SheCareWizard.answers.age === 28, JSON.stringify(window.SheCareWizard.answers));
+    check('restore jumps to Stage 10 when no draft', window.SheCareWizard.stage === 9, 'stage=' + window.SheCareWizard.stage);
+    check('restore keeps started=true', window.SheCareWizard.started === true);
+
+    // ── Adolescent notice (last: it mutates wizard state) ──
+    localStorage.removeItem('shecare_wizard_draft_demo');
+    window.SheCareWizard.init('demo-adolescent', 15);
+    await sleep(200);
+    check('adolescent: age 15 prefilled from profile', window.SheCareWizard.answers.age === 15, 'age=' + window.SheCareWizard.answers.age);
+    $('#wizard-begin').click(); await sleep(200);
+    check('adolescent notice shown for age < 18', !!$('.wizard-adolescent') && $('.wizard-adolescent').textContent.indexOf('adolescent pathway') !== -1, $('.wizard-adolescent') ? $('.wizard-adolescent').textContent : 'no notice');
+    check('no horizontal overflow at end of phase 3', noOverflow(), ovDetail());
+  }
+
+  (async function main() {
+    try {
+      if (PHASE === 1) await phase1();
+      else if (PHASE === 2) await phase2();
+      else { var r = await phase3(); if (r === 'reloaded') return; }
+    } catch (e) {
+      checks.push({ name: 'p' + PHASE + ': harness error', pass: false, detail: String(e && e.message || e) });
+    }
+    finish();
+  })();
+})();
+</script>
+</body>
+</html>

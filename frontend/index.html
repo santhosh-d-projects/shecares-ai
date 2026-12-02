@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SheCare AI</title>
+  <meta name="description" content="SheCare AI – AI-powered reproductive health assistant for PCOS risk prediction, health tracking, and doctor-ready reports." />
+  <!-- Canonical entry point is login.html. This page only redirects there. -->
+  <meta http-equiv="refresh" content="0; url=login.html" />
+  <script>window.location.replace('login.html');</script>
+</head>
+<body>
+  <p>Redirecting to <a href="login.html">login.html</a>…</p>
+<!-- Botpress "SheCare AI" floating chat widget -->
+<link rel="stylesheet" href="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.css" />
+<script src="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.js"></script>
+<script>
+  fetch("https://vdk-viber-runtime-prod.bot.botpress.host/edge/bots/c25216d6-4ff2-45d6-a1fa-fad7ed60b00e/config")
+    .then((res) => res.json())
+    .then(({ webchat }) =>
+      VdkEdgeWebchat.mount({ ...webchat, mode: "bubble", baseUrl: "https://vdk-viber-runtime-prod.bot.botpress.host", botId: "c25216d6-4ff2-45d6-a1fa-fad7ed60b00e" })
+    )
+</script>
+</body>
+</html>

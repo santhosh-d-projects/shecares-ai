@@ -1,0 +1,58 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "destination": "/api/index.py",
+      "source": "/api/:path*"
+    },
+    {
+      "destination": "/frontend/index.html",
+      "source": "/"
+    },
+    {
+      "destination": "/frontend/login.html",
+      "source": "/login.html"
+    },
+    {
+      "destination": "/frontend/patient_dashboard.html",
+      "source": "/patient_dashboard.html"
+    },
+    {
+      "destination": "/frontend/doctor_dashboard.html",
+      "source": "/doctor_dashboard.html"
+    },
+    {
+      "destination": "/frontend/logo.png",
+      "source": "/logo.png"
+    },
+    {
+      "destination": "/frontend/styles.css",
+      "source": "/styles.css"
+    },
+    {
+      "destination": "/frontend/config.js",
+      "source": "/config.js"
+    },
+    {
+      "destination": "/frontend/supabaseClient.js",
+      "source": "/supabaseClient.js"
+    },
+    {
+      "destination": "/frontend/db.js",
+      "source": "/db.js"
+    },
+    {
+      "destination": "/frontend/companion.js",
+      "source": "/companion.js"
+    },
+    {
+      "destination": "/frontend/wizard.js",
+      "source": "/wizard.js"
+    }
+  ]
+}
